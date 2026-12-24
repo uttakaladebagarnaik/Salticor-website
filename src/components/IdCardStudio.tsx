@@ -46,7 +46,8 @@ const CR80_W_MM = 85.6
 const CR80_H_MM = 54.0
 const CARD_W = 1011
 const CARD_H = 638
-const TEMPLATE_KEY = 'salticor_id_templates_v4'
+const RENDER_SCALE = 2 // 2022 × 1276 px (600 DPI effective — ultra-sharp 4K preview & PDF)
+const TEMPLATE_KEY = 'salticor_id_templates_v5'
 const DARK_COMMAND_BG = '/assets/visuals/dark-command-bg.jpg'
 export const OFFICIAL_HOMEPAGE_URL = 'https://salticor-website.uttakaladeba-codes.workers.dev/'
 
@@ -69,15 +70,15 @@ const DEFAULT_LAYOUT: CardLayout = {
   theme: 'dark_command',
   accent: '#ff1f38',
   font: 'sans-serif',
-  nameSize: 33,
+  nameSize: 38,
   photoZoom: 1,
   photoOffsetX: 0,
   photoOffsetY: 0,
-  photoPos: { x: 46, y: 174, w: 236, h: 280 },
-  detailsPos: { x: 326, y: 186 },
-  qrPos: { x: 758, y: 214, size: 192 },
-  backQrSize: 164,
-  sigPos: { x: 688, y: 454, w: 234, h: 60 },
+  photoPos: { x: 44, y: 170, w: 232, h: 280 },
+  detailsPos: { x: 306, y: 184 },
+  qrPos: { x: 766, y: 214, size: 192 },
+  backQrSize: 168,
+  sigPos: { x: 696, y: 452, w: 244, h: 62 },
   motto: 'FIVE MINDS. ONE WEB. ZERO LIMITS.',
   secondaryPhrase: 'WE LEARN TOGETHER. WE BUILD TOGETHER. WE WIN TOGETHER.',
   website: OFFICIAL_HOMEPAGE_URL,
@@ -216,7 +217,7 @@ function drawGlowingPill(ctx: CanvasRenderingContext2D, x: number, y: number, w:
   ctx.stroke()
   ctx.shadowBlur = 0
   ctx.fillStyle = '#ffffff'
-  ctx.font = '700 17px monospace'
+  ctx.font = '800 21px monospace'
   ctx.textBaseline = 'middle'
   ctx.fillText(text, x + 14, y + h / 2 + 1)
   ctx.textBaseline = 'alphabetic'
@@ -317,8 +318,11 @@ export function IdCardStudio({
   const renderFront = async (canvas: HTMLCanvasElement) => {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    canvas.width = CARD_W
-    canvas.height = CARD_H
+    canvas.width = CARD_W * RENDER_SCALE
+    canvas.height = CARD_H * RENDER_SCALE
+    ctx.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
     const t = THEMES[layout.theme]
 
     // 1. Base gradient + DARK COMMAND reusable background asset (spider + red/blue bevels + world map)
@@ -348,17 +352,17 @@ export function IdCardStudio({
       ctx.strokeStyle = 'rgba(204,218,236,0.28)'; ctx.lineWidth = 1.5; ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
     }
 
-    // Subtle dark readability vignette behind center text block only (preserves spider & world map!)
-    const scrim = ctx.createRadialGradient(515, 315, 40, 515, 315, 290)
-    scrim.addColorStop(0, 'rgba(3,5,10,0.62)')
-    scrim.addColorStop(1, 'rgba(3,5,10,0)')
+    // Subtle dark readability panel behind center text block (preserves spider & world map!)
+    const scrim = ctx.createRadialGradient(515, 315, 60, 515, 315, 310)
+    scrim.addColorStop(0, 'rgba(3,5,10,0.78)')
+    scrim.addColorStop(1, 'rgba(3,5,10,0.08)')
     ctx.fillStyle = scrim
-    ctx.fillRect(260, 150, 500, 340)
+    ctx.fillRect(260, 150, 505, 355)
 
     // 2. Top HUD micro-bar + barcode
-    ctx.fillStyle = 'rgba(200,214,234,0.62)'
-    ctx.font = '600 10.5px monospace'
-    ctx.fillText('SLC://IDENTITY.SYS   |   MEMBER_VERIFICATION   |   CR80   |   v3.0', 76, 48)
+    ctx.fillStyle = 'rgba(220,232,248,0.82)'
+    ctx.font = '700 12.5px monospace'
+    ctx.fillText('SLC://IDENTITY.SYS  |  MEMBER_VERIFICATION  |  CR80  |  v3.0', 74, 48)
     const bxStart = CARD_W - 168
     ctx.fillStyle = 'rgba(218,228,242,0.58)'
     for (let i = 0; i < 18; i++) {
@@ -381,9 +385,9 @@ export function IdCardStudio({
     ctx.fillText('SALTI', 168, 114)
     ctx.fillStyle = layout.accent
     ctx.fillText('COR', 306, 114)
-    ctx.fillStyle = 'rgba(220,230,245,0.82)'
-    ctx.font = '600 12.5px monospace'
-    ctx.fillText('T H E   C Y B E R   S P I D E R', 170, 137)
+    ctx.fillStyle = 'rgba(235,242,252,0.92)'
+    ctx.font = '700 14.5px monospace'
+    ctx.fillText('T H E  C Y B E R  S P I D E R', 170, 139)
 
     // 4. Top-right octagonal green ACTIVE badge + VERIFIED MEMBER
     const st = (member.status ?? 'PENDING').toUpperCase()
@@ -392,24 +396,24 @@ export function IdCardStudio({
     ctx.save()
     ctx.shadowColor = badgeColor
     ctx.shadowBlur = 16
-    chamferPath(ctx, CARD_W - 224, 76, 168, 42, 10)
-    ctx.fillStyle = isActive ? 'rgba(6, 40, 24, 0.85)' : 'rgba(42, 8, 16, 0.85)'
+    chamferPath(ctx, CARD_W - 232, 74, 176, 46, 10)
+    ctx.fillStyle = isActive ? 'rgba(6, 44, 26, 0.92)' : 'rgba(46, 8, 18, 0.92)'
     ctx.fill()
-    ctx.lineWidth = 2.4
+    ctx.lineWidth = 2.6
     ctx.strokeStyle = badgeColor
     ctx.stroke()
     ctx.shadowBlur = 0
     ctx.fillStyle = badgeColor
-    ctx.beginPath(); ctx.arc(CARD_W - 186, 97, 6, 0, Math.PI * 2); ctx.fill()
-    ctx.font = '800 18px sans-serif'
+    ctx.beginPath(); ctx.arc(CARD_W - 196, 97, 6.5, 0, Math.PI * 2); ctx.fill()
+    ctx.font = '800 22px sans-serif'
     ctx.textBaseline = 'middle'
-    ctx.fillText(isActive ? 'ACTIVE' : st, CARD_W - 170, 98)
+    ctx.fillText(isActive ? 'ACTIVE' : st, CARD_W - 180, 98)
     ctx.textBaseline = 'alphabetic'
     ctx.restore()
-    ctx.fillStyle = 'rgba(200,214,234,0.85)'
-    ctx.font = '600 10.5px monospace'
+    ctx.fillStyle = '#e6eef9'
+    ctx.font = '700 13px monospace'
     ctx.textAlign = 'center'
-    ctx.fillText(isActive ? 'VERIFIED MEMBER' : 'NOT VERIFIED ACTIVE', CARD_W - 140, 134)
+    ctx.fillText(isActive ? 'VERIFIED MEMBER' : 'NOT VERIFIED ACTIVE', CARD_W - 144, 138)
     ctx.textAlign = 'left'
 
     // 5. Left chamfered metallic + crimson glowing Portrait Frame
@@ -460,90 +464,89 @@ export function IdCardStudio({
     }
     ctx.restore()
 
-    // 6. Center member information stack (matches reference hierarchy!)
+    // 6. Center member information stack (4K ultra-readable hierarchy)
     const { x: tx, y: ty } = layout.detailsPos
-    ctx.fillStyle = '#4cb3ff'
-    ctx.font = '700 11.5px monospace'
+    ctx.fillStyle = '#5ec2ff'
+    ctx.font = '800 14.5px monospace'
     ctx.fillText('// MEMBER NAME', tx, ty)
 
     ctx.save()
     ctx.fillStyle = '#ffffff'
-    ctx.font = `italic 800 ${layout.nameSize}px ${layout.font}`
-    ctx.shadowColor = 'rgba(0,0,0,0.85)'
-    ctx.shadowBlur = 10
-    ctx.fillText(fields.full_name.slice(0, 25), tx, ty + 38)
+    ctx.font = `italic 900 ${layout.nameSize}px ${layout.font}`
+    ctx.shadowColor = 'rgba(0,0,0,0.92)'
+    ctx.shadowBlur = 12
+    ctx.fillText(fields.full_name.slice(0, 24), tx, ty + 42)
     ctx.restore()
 
     // Thin crimson separator
     ctx.fillStyle = layout.accent
-    ctx.fillRect(tx, ty + 50, 396, 2)
+    ctx.fillRect(tx, ty + 54, 424, 2.5)
 
     // Designation + 4 slanted crimson slashes
-    ctx.fillStyle = '#ff4356'
-    ctx.font = `italic 700 18px ${layout.font}`
-    ctx.fillText(fields.designation, tx, ty + 78)
+    ctx.fillStyle = '#ff5266'
+    ctx.font = `italic 800 22px ${layout.font}`
+    ctx.fillText(fields.designation, tx, ty + 84)
     const desWidth = ctx.measureText(fields.designation).width
-    const slX = Math.min(tx + desWidth + 14, tx + 320)
-    ctx.fillStyle = 'rgba(255,31,56,0.75)'
+    const slX = Math.min(tx + desWidth + 14, tx + 350)
+    ctx.fillStyle = 'rgba(255,48,70,0.82)'
     for (let i = 0; i < 4; i++) {
       ctx.beginPath()
-      ctx.moveTo(slX + i * 15, ty + 80)
-      ctx.lineTo(slX + i * 15 + 9, ty + 64)
-      ctx.lineTo(slX + i * 15 + 16, ty + 64)
-      ctx.lineTo(slX + i * 15 + 7, ty + 80)
+      ctx.moveTo(slX + i * 15, ty + 84)
+      ctx.lineTo(slX + i * 15 + 9, ty + 68)
+      ctx.lineTo(slX + i * 15 + 16, ty + 68)
+      ctx.lineTo(slX + i * 15 + 7, ty + 84)
       ctx.closePath(); ctx.fill()
     }
 
-    // Four vector-icon rows
-    const rowLabelX = tx + 38
-    const rowValX = tx + 178
-    const rowY = [ty + 124, ty + 168, ty + 212, ty + 256]
+    // Four vector-icon rows (bold, high-contrast, generously spaced)
+    const rowLabelX = tx + 34
+    const rowValX = tx + 216
+    const rowY = [ty + 132, ty + 182, ty + 232, ty + 282]
 
     // Row 1: MEMBER ID (glowing crimson angular pill)
     drawRowIcon(ctx, 'id', tx, rowY[0])
-    ctx.fillStyle = '#c8d6ea'; ctx.font = '600 12.5px monospace'
-    ctx.fillText('MEMBER ID', rowLabelX, rowY[0] + 4)
-    drawGlowingPill(ctx, rowValX, rowY[0] - 16, 166, 32, fields.member_id, layout.accent)
+    ctx.fillStyle = '#dce8f7'; ctx.font = '700 15.5px monospace'
+    ctx.fillText('MEMBER ID', rowLabelX, rowY[0] + 5)
+    drawGlowingPill(ctx, rowValX, rowY[0] - 19, 198, 38, fields.member_id, layout.accent)
 
-    // Row divider
-    ctx.fillStyle = 'rgba(180,200,228,0.14)'
-    ctx.fillRect(tx, rowY[0] + 24, 382, 1)
+    ctx.fillStyle = 'rgba(180,200,228,0.18)'
+    ctx.fillRect(tx, rowY[0] + 27, 422, 1)
 
     // Row 2: DEPARTMENT
     drawRowIcon(ctx, 'dept', tx, rowY[1])
-    ctx.fillStyle = '#c8d6ea'; ctx.font = '600 12.5px monospace'
-    ctx.fillText('DEPARTMENT', rowLabelX, rowY[1] + 4)
-    ctx.fillStyle = '#f2f6fc'; ctx.font = `700 17.5px ${layout.font}`
-    ctx.fillText(fields.department.slice(0, 22), rowValX + 4, rowY[1] + 5)
+    ctx.fillStyle = '#dce8f7'; ctx.font = '700 15.5px monospace'
+    ctx.fillText('DEPARTMENT', rowLabelX, rowY[1] + 5)
+    ctx.fillStyle = '#ffffff'; ctx.font = `800 22px ${layout.font}`
+    ctx.fillText(fields.department.slice(0, 18), rowValX + 4, rowY[1] + 7)
 
-    ctx.fillStyle = 'rgba(180,200,228,0.14)'
-    ctx.fillRect(tx, rowY[1] + 24, 382, 1)
+    ctx.fillStyle = 'rgba(180,200,228,0.18)'
+    ctx.fillRect(tx, rowY[1] + 27, 422, 1)
 
     // Row 3: MEMBER SINCE
     drawRowIcon(ctx, 'since', tx, rowY[2])
-    ctx.fillStyle = '#c8d6ea'; ctx.font = '600 12.5px monospace'
-    ctx.fillText('MEMBER SINCE', rowLabelX, rowY[2] + 4)
-    ctx.fillStyle = '#f2f6fc'; ctx.font = '700 17.5px monospace'
-    ctx.fillText(fields.member_since, rowValX + 4, rowY[2] + 5)
+    ctx.fillStyle = '#dce8f7'; ctx.font = '700 15.5px monospace'
+    ctx.fillText('MEMBER SINCE', rowLabelX, rowY[2] + 5)
+    ctx.fillStyle = '#ffffff'; ctx.font = '800 22px monospace'
+    ctx.fillText(fields.member_since, rowValX + 4, rowY[2] + 7)
 
     // Row 4: ACCESS LEVEL (only when present in actual data!)
     if (member.access_level) {
-      ctx.fillStyle = 'rgba(180,200,228,0.14)'
-      ctx.fillRect(tx, rowY[2] + 24, 382, 1)
+      ctx.fillStyle = 'rgba(180,200,228,0.18)'
+      ctx.fillRect(tx, rowY[2] + 27, 422, 1)
       drawRowIcon(ctx, 'access', tx, rowY[3])
-      ctx.fillStyle = '#c8d6ea'; ctx.font = '600 12.5px monospace'
-      ctx.fillText('ACCESS LEVEL', rowLabelX, rowY[3] + 4)
-      drawGlowingPill(ctx, rowValX, rowY[3] - 16, 166, 32, member.access_level.toUpperCase(), layout.accent)
+      ctx.fillStyle = '#dce8f7'; ctx.font = '700 15.5px monospace'
+      ctx.fillText('ACCESS LEVEL', rowLabelX, rowY[3] + 5)
+      drawGlowingPill(ctx, rowValX, rowY[3] - 19, 198, 38, member.access_level.toUpperCase(), layout.accent)
     }
 
     // Thin vertical silver divider between info stack and QR code
     ctx.fillStyle = 'rgba(195,212,235,0.28)'
-    ctx.fillRect(732, 232, 1.5, 198)
+    ctx.fillRect(740, 224, 1.5, 210)
 
     // 7. Right framed real live QR code
     const { x: qx, y: qy, size: qs } = layout.qrPos
     const verifyQrData = await QRCode.toDataURL(member.verify_url, {
-      width: 280,
+      width: 560,
       margin: 1,
       color: { dark: '#04060b', light: '#ffffff' },
     })
@@ -558,39 +561,36 @@ export function IdCardStudio({
       ctx.fillRect(qx, qy, qs, qs)
       ctx.drawImage(verifyQrImg, qx + 7, qy + 7, qs - 14, qs - 14)
     }
-    ctx.fillStyle = '#d4e1f2'
-    ctx.font = '600 11px monospace'
+    ctx.fillStyle = '#eef4fc'
+    ctx.font = '700 14px monospace'
     ctx.textAlign = 'center'
-    ctx.fillText('[=]  VERIFY MEMBER QR', qx + qs / 2, qy + qs + 26)
+    ctx.fillText('[=] VERIFY MEMBER QR', qx + qs / 2, qy + qs + 28)
     ctx.textAlign = 'left'
 
     // 8. Bottom angular footer panels + alternating hash strip
-    // Left chevron panel
-    ctx.fillStyle = 'rgba(8,14,26,0.78)'
-    ctx.strokeStyle = 'rgba(200,214,232,0.22)'
-    ctx.lineWidth = 1.2
-    chamferPath(ctx, 48, 540, 344, 40, 10)
+    ctx.fillStyle = 'rgba(6,11,22,0.86)'
+    ctx.strokeStyle = 'rgba(200,214,232,0.28)'
+    ctx.lineWidth = 1.4
+    chamferPath(ctx, 44, 536, 384, 44, 10)
     ctx.fill(); ctx.stroke()
     ctx.strokeStyle = layout.accent
-    ctx.lineWidth = 2.6
+    ctx.lineWidth = 2.8
     for (let i = 0; i < 3; i++) {
-      ctx.beginPath(); ctx.moveTo(68 + i * 9, 552); ctx.lineTo(75 + i * 9, 560); ctx.lineTo(68 + i * 9, 568); ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(64 + i * 9, 550); ctx.lineTo(71 + i * 9, 558); ctx.lineTo(64 + i * 9, 566); ctx.stroke()
     }
-    ctx.fillStyle = '#eef3fa'
-    ctx.font = '600 11.5px monospace'
-    ctx.fillText(layout.motto, 104, 564)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '700 14.5px monospace'
+    ctx.fillText(layout.motto, 100, 563)
 
-    // Right chevron panel
-    chamferPath(ctx, CARD_W - 324, 540, 276, 40, 10)
-    ctx.fillStyle = 'rgba(8,14,26,0.78)'; ctx.fill()
-    ctx.strokeStyle = 'rgba(200,214,232,0.22)'; ctx.lineWidth = 1.2; ctx.stroke()
-    // Crimson pin icon
+    chamferPath(ctx, CARD_W - 356, 536, 312, 44, 10)
+    ctx.fillStyle = 'rgba(6,11,22,0.86)'; ctx.fill()
+    ctx.strokeStyle = 'rgba(200,214,232,0.28)'; ctx.lineWidth = 1.4; ctx.stroke()
     ctx.fillStyle = layout.accent
-    ctx.beginPath(); ctx.arc(CARD_W - 298, 557, 6.5, 0, Math.PI * 2); ctx.fill()
-    ctx.beginPath(); ctx.moveTo(CARD_W - 304, 560); ctx.lineTo(CARD_W - 298, 570); ctx.lineTo(CARD_W - 292, 560); ctx.closePath(); ctx.fill()
-    ctx.fillStyle = '#04060b'; ctx.beginPath(); ctx.arc(CARD_W - 298, 557, 2.4, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = '#eef3fa'; ctx.font = '600 11.5px monospace'
-    ctx.fillText('SALTICOR • BHUBANESWAR, INDIA', CARD_W - 282, 564)
+    ctx.beginPath(); ctx.arc(CARD_W - 330, 555, 7, 0, Math.PI * 2); ctx.fill()
+    ctx.beginPath(); ctx.moveTo(CARD_W - 336, 558); ctx.lineTo(CARD_W - 330, 569); ctx.lineTo(CARD_W - 324, 558); ctx.closePath(); ctx.fill()
+    ctx.fillStyle = '#04060b'; ctx.beginPath(); ctx.arc(CARD_W - 330, 555, 2.5, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = '#ffffff'; ctx.font = '700 14px monospace'
+    ctx.fillText('SALTICOR • BHUBANESWAR, IN', CARD_W - 312, 563)
 
     // Bottom center alternating red & blue angled hash marks
     for (let i = 0; i < 14; i++) {
@@ -604,8 +604,11 @@ export function IdCardStudio({
   const renderBack = async (canvas: HTMLCanvasElement) => {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    canvas.width = CARD_W
-    canvas.height = CARD_H
+    canvas.width = CARD_W * RENDER_SCALE
+    canvas.height = CARD_H * RENDER_SCALE
+    ctx.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
     const t = THEMES[layout.theme]
 
     const bg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H)
@@ -630,59 +633,64 @@ export function IdCardStudio({
     }
 
     ctx.textAlign = 'center'
-    ctx.fillStyle = '#f4f7fc'; ctx.font = `900 46px ${layout.font}`
-    ctx.fillText('SALTICOR', CARD_W / 2, 108)
-    ctx.fillStyle = layout.accent; ctx.font = '600 14px monospace'
-    ctx.fillText(layout.motto, CARD_W / 2, 140)
+    ctx.fillStyle = '#ffffff'; ctx.font = `900 54px ${layout.font}`
+    ctx.fillText('SALTICOR', CARD_W / 2, 102)
+    ctx.fillStyle = '#ff4d61'; ctx.font = '700 18px monospace'
+    ctx.fillText(layout.motto, CARD_W / 2, 138)
     ctx.textAlign = 'left'
 
-    ctx.strokeStyle = 'rgba(168,187,214,0.22)'
-    ctx.beginPath(); ctx.moveTo(64, 168); ctx.lineTo(CARD_W - 64, 168); ctx.stroke()
+    ctx.strokeStyle = 'rgba(180,200,228,0.28)'
+    ctx.beginPath(); ctx.moveTo(56, 162); ctx.lineTo(CARD_W - 56, 162); ctx.stroke()
 
-    ctx.fillStyle = '#5ea5ff'; ctx.font = '700 12.5px monospace'
-    ctx.fillText('ORGANIZATION', 64, 210)
-    ctx.fillStyle = '#c8d4e5'; ctx.font = `400 15px ${layout.font}`
-    ctx.fillText('A student-led technology organization driven by curiosity,', 64, 238)
-    ctx.fillText('creativity, cybersecurity, AI and collaborative innovation.', 64, 260)
+    // Dark translucent readability panel behind left backside content
+    chamferPath(ctx, 50, 178, 608, 376, 14)
+    ctx.fillStyle = 'rgba(4,8,16,0.78)'; ctx.fill()
+    ctx.strokeStyle = 'rgba(168,195,230,0.22)'; ctx.lineWidth = 1.4; ctx.stroke()
 
-    ctx.fillStyle = '#5ea5ff'; ctx.font = '700 12.5px monospace'
-    ctx.fillText('VERIFICATION INSTRUCTIONS', 64, 308)
-    ctx.fillStyle = '#b9c8dc'; ctx.font = `400 14.5px ${layout.font}`
-    ctx.fillText('• Scan the FRONT QR code to verify this specific member live.', 64, 336)
-    ctx.fillText('• Scan the BACK QR code to visit the official SALTICOR website.', 64, 360)
+    ctx.fillStyle = '#5ec2ff'; ctx.font = '800 16.5px monospace'
+    ctx.fillText('ORGANIZATION DETAILS', 74, 214)
+    ctx.fillStyle = '#e8f0fa'; ctx.font = `600 18.5px ${layout.font}`
+    ctx.fillText('A student-led technology organization driven by', 74, 244)
+    ctx.fillText('curiosity, cybersecurity, AI and innovation.', 74, 270)
 
-    ctx.fillStyle = '#8294ae'; ctx.font = '600 11px monospace'; ctx.fillText('OFFICIAL WEBSITE', 64, 412)
-    ctx.fillStyle = '#5ea5ff'; ctx.font = '600 13.5px monospace'; ctx.fillText(layout.website, 64, 434)
+    ctx.fillStyle = '#5ec2ff'; ctx.font = '800 16.5px monospace'
+    ctx.fillText('VERIFICATION INSTRUCTIONS', 74, 316)
+    ctx.fillStyle = '#e0eaf7'; ctx.font = `600 17.5px ${layout.font}`
+    ctx.fillText('• Scan FRONT QR to verify this member live.', 74, 346)
+    ctx.fillText('• Scan BACK QR to open the official website.', 74, 374)
 
-    ctx.fillStyle = '#8294ae'; ctx.font = '600 11px monospace'; ctx.fillText('ISSUE DATE', 64, 480)
-    ctx.fillStyle = '#eef3fa'; ctx.font = '700 16px monospace'; ctx.fillText(fields.issue_date, 64, 504)
-    ctx.fillStyle = '#3cd89f'; ctx.font = '600 12px monospace'; ctx.fillText('Valid while membership status is ACTIVE.', 64, 534)
+    ctx.fillStyle = '#9bb2cf'; ctx.font = '700 14px monospace'; ctx.fillText('OFFICIAL WEBSITE', 74, 418)
+    ctx.fillStyle = '#6ec6ff'; ctx.font = '700 15.5px monospace'; ctx.fillText(layout.website, 74, 444)
 
-    // Separate Back Website Homepage QR Code
+    ctx.fillStyle = '#9bb2cf'; ctx.font = '700 14px monospace'; ctx.fillText('ISSUE DATE', 74, 488)
+    ctx.fillStyle = '#ffffff'; ctx.font = '800 20px monospace'; ctx.fillText(fields.issue_date, 74, 514)
+    ctx.fillStyle = '#4ef0b0'; ctx.font = '700 15.5px monospace'; ctx.fillText('Valid while membership status is ACTIVE.', 74, 540)
+
+    // Separate Back Website Homepage QR Code (4K vector sharpness)
     const bqs = layout.backQrSize
-    const bqx = CARD_W - 64 - bqs
-    const bqy = 198
-    const siteQrData = await QRCode.toDataURL(OFFICIAL_HOMEPAGE_URL, { width: 240, margin: 1, color: { dark: '#04060b', light: '#ffffff' } })
+    const bqx = CARD_W - 60 - bqs
+    const bqy = 190
+    const siteQrData = await QRCode.toDataURL(OFFICIAL_HOMEPAGE_URL, { width: 520, margin: 1, color: { dark: '#04060b', light: '#ffffff' } })
     const siteQrImg = await loadSafeImage(siteQrData)
     if (siteQrImg) {
       ctx.fillStyle = '#ffffff'; ctx.fillRect(bqx, bqy, bqs, bqs)
       ctx.drawImage(siteQrImg, bqx + 7, bqy + 7, bqs - 14, bqs - 14)
-      ctx.strokeStyle = layout.accent; ctx.lineWidth = 2.2; ctx.strokeRect(bqx, bqy, bqs, bqs)
+      ctx.strokeStyle = layout.accent; ctx.lineWidth = 2.6; ctx.strokeRect(bqx, bqy, bqs, bqs)
     }
-    ctx.fillStyle = '#a9bbd4'; ctx.font = '600 10px monospace'; ctx.textAlign = 'center'
-    ctx.fillText('OFFICIAL WEBSITE QR', bqx + bqs / 2, bqy + bqs + 18)
+    ctx.fillStyle = '#eef4fc'; ctx.font = '700 13.5px monospace'; ctx.textAlign = 'center'
+    ctx.fillText('OFFICIAL WEBSITE QR', bqx + bqs / 2, bqy + bqs + 22)
 
     const { x: sx, y: sy, w: sw, h: sh } = layout.sigPos
     if (sigSrc) {
       const sigImg = await loadSafeImage(sigSrc)
       if (sigImg) ctx.drawImage(sigImg, sx, sy, sw, sh)
     }
-    ctx.strokeStyle = 'rgba(204,218,236,0.45)'
+    ctx.strokeStyle = 'rgba(218,230,245,0.6)'; ctx.lineWidth = 1.6
     ctx.beginPath(); ctx.moveTo(sx, sy + sh + 4); ctx.lineTo(sx + sw, sy + sh + 4); ctx.stroke()
-    ctx.fillStyle = '#9aaabe'; ctx.font = '600 10.5px monospace'
-    ctx.fillText('AUTHORIZED SIGNATURE · FOUNDER', sx + sw / 2, sy + sh + 20)
-    ctx.fillStyle = '#899cb8'; ctx.font = '600 11.5px monospace'
-    ctx.fillText(layout.secondaryPhrase, CARD_W / 2, 586)
+    ctx.fillStyle = '#d8e4f5'; ctx.font = '700 13px monospace'
+    ctx.fillText('AUTHORIZED SIGNATURE · FOUNDER', sx + sw / 2, sy + sh + 24)
+    ctx.fillStyle = '#eef4fc'; ctx.font = '700 15px monospace'
+    ctx.fillText(layout.secondaryPhrase, CARD_W / 2, 592)
     ctx.textAlign = 'left'
   }
 
