@@ -1169,14 +1169,66 @@ export default {
 
       if (emailToRecover) {
         const redirectUrl = new URL('/reset-password', resolveSiteUrl(env)).toString()
-        await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/recover?redirect_to=${encodeURIComponent(redirectUrl)}`, {
-          method: 'POST',
-          headers: {
-            apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ email: emailToRecover }),
-        }).catch(() => null)
+        try {
+          const recRes = await fetch(
+            `${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/recover?redirect_to=${encodeURIComponent(redirectUrl)}`,
+            {
+              method: 'POST',
+              headers: {
+                apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ email: emailToRecover }),
+            },
+          )
+          const rawText = await recRes.text()
+          let recPayload: { msg?: string; message?: string; error_code?: string } = {}
+          try {
+            recPayload = rawText ? (JSON.parse(rawText) as typeof recPayload) : {}
+          } catch {
+            recPayload = {}
+          }
+          const sanitizedError = recRes.ok
+            ? null
+            : [
+                recPayload.error_code ? `[${recPayload.error_code}]` : null,
+                recPayload.msg ?? recPayload.message ?? `Supabase Auth HTTP ${recRes.status}`,
+              ]
+                .filter(Boolean)
+                .join(' ')
+
+          console.log(
+            JSON.stringify({
+              event: 'forgot_password_supabase_response',
+              recipient: maskEmail(emailToRecover),
+              status: recRes.status,
+              ok: recRes.ok,
+              error_code: recPayload.error_code ?? null,
+              error_message: sanitizedError,
+              redirect_origin: resolveSiteUrl(env),
+              redirect_path: '/reset-password',
+            }),
+          )
+
+          await sbRest(env, '/rest/v1/email_delivery_logs', {
+            method: 'POST',
+            body: JSON.stringify({
+              recipient_masked: maskEmail(emailToRecover),
+              template: 'password_recovery',
+              subject: 'SALTICOR — Password Recovery (Supabase Auth)',
+              status: recRes.ok ? 'sent' : 'failed',
+              error_summary: sanitizedError,
+            }),
+          }).catch(() => null)
+        } catch (err) {
+          console.error(
+            JSON.stringify({
+              event: 'forgot_password_supabase_network_error',
+              recipient: maskEmail(emailToRecover),
+              message: err instanceof Error ? err.message : 'Network error',
+            }),
+          )
+        }
       }
 
       // Always return the same generic response to prevent account enumeration.

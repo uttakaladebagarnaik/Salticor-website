@@ -15,7 +15,15 @@ export function LoginPage() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
+  const rawApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim()
+  const isProdHost = typeof window !== 'undefined' && window.location.hostname === 'salticor-website.uttakaladeba-codes.workers.dev'
+  const apiBase = (rawApiUrl || (isProdHost ? 'https://salticor-api.uttakaladeba-codes.workers.dev' : '')).replace(/\/+$/, '')
+
+  const missingFrontendVars = [
+    !import.meta.env.VITE_SUPABASE_URL ? 'VITE_SUPABASE_URL' : null,
+    !import.meta.env.VITE_SUPABASE_ANON_KEY ? 'VITE_SUPABASE_ANON_KEY' : null,
+    !apiBase ? 'VITE_API_URL' : null,
+  ].filter(Boolean) as string[]
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault()
@@ -28,7 +36,9 @@ export function LoginPage() {
       return
     }
     if (!supabase) {
-      setError('Authentication is not configured yet.')
+      setError(
+        `Authentication is missing frontend build config: ${missingFrontendVars.join(', ')}. Set these in Cloudflare Build Variables (or .env.local) and rebuild.`,
+      )
       return
     }
 
