@@ -46,10 +46,9 @@ const CR80_W_MM = 85.6
 const CR80_H_MM = 54.0
 const CARD_W = 1011
 const CARD_H = 638
-const TEMPLATE_KEY = 'salticor_id_templates_v3'
-export const OFFICIAL_HOMEPAGE_URL = 'https://salticor-website.uttakaladeba-codes.workers.dev/'
-
+const TEMPLATE_KEY = 'salticor_id_templates_v4'
 const DARK_COMMAND_BG = '/assets/visuals/dark-command-bg.jpg'
+export const OFFICIAL_HOMEPAGE_URL = 'https://salticor-website.uttakaladeba-codes.workers.dev/'
 
 const THEMES: Record<ThemeKey, { label: string; c1: string; c2: string; c3: string; accent: string; bgImage?: string }> = {
   dark_command: {
@@ -67,16 +66,16 @@ const THEMES: Record<ThemeKey, { label: string; c1: string; c2: string; c3: stri
 }
 
 const DEFAULT_LAYOUT: CardLayout = {
-  theme: 'obsidian',
+  theme: 'dark_command',
   accent: '#ff1f38',
   font: 'sans-serif',
-  nameSize: 34,
+  nameSize: 33,
   photoZoom: 1,
   photoOffsetX: 0,
   photoOffsetY: 0,
-  photoPos: { x: 54, y: 156, w: 232, h: 292 },
-  detailsPos: { x: 320, y: 186 },
-  qrPos: { x: 766, y: 218, size: 186 },
+  photoPos: { x: 46, y: 174, w: 236, h: 280 },
+  detailsPos: { x: 326, y: 186 },
+  qrPos: { x: 758, y: 214, size: 192 },
   backQrSize: 164,
   sigPos: { x: 688, y: 454, w: 234, h: 60 },
   motto: 'FIVE MINDS. ONE WEB. ZERO LIMITS.',
@@ -123,38 +122,104 @@ async function loadSafeImage(src: string): Promise<HTMLImageElement | null> {
   })
 }
 
+function chamferPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: number) {
+  ctx.beginPath()
+  ctx.moveTo(x + c, y)
+  ctx.lineTo(x + w - c, y)
+  ctx.lineTo(x + w, y + c)
+  ctx.lineTo(x + w, y + h - c)
+  ctx.lineTo(x + w - c, y + h)
+  ctx.lineTo(x + c, y + h)
+  ctx.lineTo(x, y + h - c)
+  ctx.lineTo(x, y + c)
+  ctx.closePath()
+}
+
 function drawSpiderEmblem(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale: number, accent: string) {
   ctx.save()
   ctx.translate(cx, cy)
   ctx.scale(scale, scale)
-  ctx.strokeStyle = '#eef3fa'
-  ctx.lineWidth = 3.2
+  ctx.strokeStyle = '#f2f6fc'
+  ctx.lineWidth = 3.6
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   const legs: Array<Array<[number, number]>> = [
-    [[-10, -8], [-24, -22], [-36, -24], [-44, -12]],
-    [[-11, -2], [-28, -10], [-40, -2], [-36, 12]],
-    [[-10, 4], [-26, 8], [-35, 22], [-27, 34]],
-    [[-8, 10], [-20, 22], [-24, 36]],
-    [[10, -8], [24, -22], [36, -24], [44, -12]],
-    [[11, -2], [28, -10], [40, -2], [36, 12]],
-    [[10, 4], [26, 8], [35, 22], [27, 34]],
-    [[8, 10], [20, 22], [24, 36]],
+    [[-10, -8], [-25, -22], [-38, -22], [-46, -8]],
+    [[-11, -1], [-29, -8], [-42, 4], [-35, 18]],
+    [[-10, 6], [-26, 12], [-34, 26], [-25, 38]],
+    [[10, -8], [25, -22], [38, -22], [46, -8]],
+    [[11, -1], [29, -8], [42, 4], [35, 18]],
+    [[10, 6], [26, 12], [34, 26], [25, 38]],
   ]
   for (const pts of legs) {
-    ctx.beginPath()
-    ctx.moveTo(pts[0][0], pts[0][1])
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1])
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1])
     ctx.stroke()
   }
   ctx.fillStyle = '#0d1422'
-  ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(-10, -10); ctx.lineTo(-12, 4); ctx.lineTo(0, 16); ctx.lineTo(12, 4); ctx.lineTo(10, -10); ctx.closePath(); ctx.fill(); ctx.stroke()
-  ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(-11, 20); ctx.lineTo(-8, 32); ctx.lineTo(0, 38); ctx.lineTo(8, 32); ctx.lineTo(11, 20); ctx.closePath(); ctx.fill(); ctx.stroke()
-  ctx.strokeStyle = accent
-  ctx.lineWidth = 2.6
-  ctx.beginPath(); ctx.moveTo(-6, -1); ctx.lineTo(0, 4); ctx.lineTo(6, -1); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(0, -18); ctx.lineTo(-10, -6); ctx.lineTo(-9, 14); ctx.lineTo(0, 26); ctx.lineTo(9, 14); ctx.lineTo(10, -6); ctx.closePath(); ctx.fill(); ctx.stroke()
   ctx.fillStyle = accent
-  ctx.beginPath(); ctx.arc(-4, -8, 2.2, 0, Math.PI * 2); ctx.arc(4, -8, 2.2, 0, Math.PI * 2); ctx.fill()
+  ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(-5, 4); ctx.lineTo(0, 16); ctx.lineTo(5, 4); ctx.closePath(); ctx.fill()
+  ctx.restore()
+}
+
+function drawBrackets(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, s: number, color: string, lw = 3) {
+  ctx.strokeStyle = color
+  ctx.lineWidth = lw
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(x, y + s); ctx.lineTo(x, y); ctx.lineTo(x + s, y)
+  ctx.moveTo(x + w - s, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + s)
+  ctx.moveTo(x, y + h - s); ctx.lineTo(x, y + h); ctx.lineTo(x + s, y + h)
+  ctx.moveTo(x + w - s, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - s)
+  ctx.stroke()
+}
+
+function drawRowIcon(ctx: CanvasRenderingContext2D, kind: 'id' | 'dept' | 'since' | 'access', x: number, y: number) {
+  ctx.save()
+  ctx.strokeStyle = '#dce6f5'
+  ctx.fillStyle = '#dce6f5'
+  ctx.lineWidth = 1.9
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  if (kind === 'id') {
+    ctx.strokeRect(x, y - 9, 24, 17)
+    ctx.beginPath(); ctx.arc(x + 6.5, y - 2, 2.4, 0, Math.PI * 2); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(x + 3.5, y + 5); ctx.quadraticCurveTo(x + 6.5, y + 1, x + 9.5, y + 5); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(x + 13, y - 3); ctx.lineTo(x + 20, y - 3); ctx.moveTo(x + 13, y + 1); ctx.lineTo(x + 19, y + 1); ctx.stroke()
+  } else if (kind === 'dept') {
+    ctx.beginPath(); ctx.moveTo(x + 12, y - 10); ctx.lineTo(x + 23, y - 4); ctx.lineTo(x + 12, y + 2); ctx.lineTo(x + 1, y - 4); ctx.closePath(); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(x + 2, y + 1); ctx.lineTo(x + 12, y + 7); ctx.lineTo(x + 22, y + 1); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(x + 2, y + 6); ctx.lineTo(x + 12, y + 12); ctx.lineTo(x + 22, y + 6); ctx.stroke()
+  } else if (kind === 'since') {
+    ctx.strokeRect(x + 1, y - 9, 22, 19)
+    ctx.beginPath(); ctx.moveTo(x + 1, y - 3); ctx.lineTo(x + 23, y - 3); ctx.moveTo(x + 7, y - 12); ctx.lineTo(x + 7, y - 6); ctx.moveTo(x + 17, y - 12); ctx.lineTo(x + 17, y - 6); ctx.stroke()
+    ctx.fillRect(x + 5, y + 1, 3, 3); ctx.fillRect(x + 10.5, y + 1, 3, 3); ctx.fillRect(x + 16, y + 1, 3, 3)
+  } else {
+    ctx.beginPath()
+    ctx.moveTo(x + 12, y - 11); ctx.lineTo(x + 22, y - 7); ctx.lineTo(x + 20, y + 3); ctx.quadraticCurveTo(x + 16, y + 10, x + 12, y + 12)
+    ctx.quadraticCurveTo(x + 8, y + 10, x + 4, y + 3); ctx.lineTo(x + 2, y - 7); ctx.closePath(); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(x + 7.5, y); ctx.lineTo(x + 11, y + 3.5); ctx.lineTo(x + 17, y - 3.5); ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawGlowingPill(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, text: string, color: string) {
+  ctx.save()
+  ctx.shadowColor = color
+  ctx.shadowBlur = 12
+  chamferPath(ctx, x, y, w, h, 8)
+  ctx.fillStyle = 'rgba(22, 6, 12, 0.82)'
+  ctx.fill()
+  ctx.lineWidth = 1.9
+  ctx.strokeStyle = color
+  ctx.stroke()
+  ctx.shadowBlur = 0
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '700 17px monospace'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, x + 14, y + h / 2 + 1)
+  ctx.textBaseline = 'alphabetic'
   ctx.restore()
 }
 
@@ -169,30 +234,15 @@ function drawWebCircuit(ctx: CanvasRenderingContext2D, cx: number, cy: number, r
       const a = (Math.PI * 2 * i) / 8
       const x = cx + Math.cos(a) * radius
       const y = cy + Math.sin(a) * radius
-      if (i === 0) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
     }
     ctx.stroke()
   }
   for (let i = 0; i < 8; i++) {
     const a = (Math.PI * 2 * i) / 8
-    ctx.beginPath()
-    ctx.moveTo(cx, cy)
-    ctx.lineTo(cx + Math.cos(a) * rings * 95, cy + Math.sin(a) * rings * 95)
-    ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * rings * 95, cy + Math.sin(a) * rings * 95); ctx.stroke()
   }
   ctx.restore()
-}
-
-function drawBrackets(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, s: number, color: string) {
-  ctx.strokeStyle = color
-  ctx.lineWidth = 2.8
-  ctx.beginPath()
-  ctx.moveTo(x, y + s); ctx.lineTo(x, y); ctx.lineTo(x + s, y)
-  ctx.moveTo(x + w - s, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + s)
-  ctx.moveTo(x, y + h - s); ctx.lineTo(x, y + h); ctx.lineTo(x + s, y + h)
-  ctx.moveTo(x + w - s, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - s)
-  ctx.stroke()
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -271,19 +321,18 @@ export function IdCardStudio({
     canvas.height = CARD_H
     const t = THEMES[layout.theme]
 
-    // Midnight obsidian & deep navy base
+    // 1. Base gradient + DARK COMMAND reusable background asset (spider + red/blue bevels + world map)
     const bg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H)
     bg.addColorStop(0, t.c1); bg.addColorStop(0.5, t.c2); bg.addColorStop(1, t.c3)
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, CARD_W, CARD_H)
 
-    // Reusable template background asset (e.g. DARK COMMAND — CYBER SPIDER)
     const activeBg = bgSrc || t.bgImage || ''
     if (activeBg) {
       const bgImg = await loadSafeImage(activeBg)
       if (bgImg) {
         ctx.save()
-        ctx.globalAlpha = bgSrc ? 0.35 : 0.96
+        ctx.globalAlpha = bgSrc ? 0.42 : 1
         const ir = bgImg.naturalWidth / Math.max(1, bgImg.naturalHeight)
         const cr = CARD_W / CARD_H
         let dw = CARD_W, dh = CARD_H, dx = 0, dy = 0
@@ -291,160 +340,265 @@ export function IdCardStudio({
         ctx.drawImage(bgImg, dx, dy, dw, dh)
         ctx.restore()
       }
-    }
-
-    if (!t.bgImage) {
-      // Holographic corner glow for procedural themes
-      const blueGlow = ctx.createRadialGradient(840, 120, 20, 840, 120, 320)
-      blueGlow.addColorStop(0, 'rgba(27,126,255,0.22)'); blueGlow.addColorStop(1, 'transparent')
-      ctx.fillStyle = blueGlow; ctx.fillRect(0, 0, CARD_W, CARD_H)
-
-      if (layout.showGrid) drawWebCircuit(ctx, 860, 300, 5)
-
-      // Dual edge accent bars
+    } else {
+      if (layout.showGrid) drawWebCircuit(ctx, 840, 290, 5)
       const trim = ctx.createLinearGradient(0, 0, CARD_W, 0)
       trim.addColorStop(0, layout.accent); trim.addColorStop(0.5, '#1b7eff'); trim.addColorStop(1, layout.accent)
-      ctx.fillStyle = trim
-      ctx.fillRect(0, 0, CARD_W, 9)
-      ctx.fillRect(0, CARD_H - 7, CARD_W, 7)
-
-      // Metallic silver bevel border + corner markers
-      ctx.strokeStyle = 'rgba(204,218,236,0.26)'
-      ctx.lineWidth = 1.5
-      ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
-      drawBrackets(ctx, 24, 24, CARD_W - 48, CARD_H - 48, 22, layout.accent)
-    } else {
-      // Subtle translucent dark scrim in center for ultra-readable text over Dark Command
-      const scrim = ctx.createRadialGradient(505, 310, 80, 505, 310, 380)
-      scrim.addColorStop(0, 'rgba(4,6,11,0.52)')
-      scrim.addColorStop(1, 'rgba(4,6,11,0.08)')
-      ctx.fillStyle = scrim
-      ctx.fillRect(0, 0, CARD_W, CARD_H)
+      ctx.fillStyle = trim; ctx.fillRect(0, 0, CARD_W, 9); ctx.fillRect(0, CARD_H - 7, CARD_W, 7)
+      ctx.strokeStyle = 'rgba(204,218,236,0.28)'; ctx.lineWidth = 1.5; ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
     }
 
-    // Security microtext strip
-    ctx.fillStyle = 'rgba(160,185,220,0.28)'
-    ctx.font = '600 8px monospace'
-    ctx.fillText('SALTICOR // CYBER-SPIDER // AUTHENTICATED ACCESS CREDENTIAL // CR80-300DPI // NON-TRANSFERABLE', 44, 42)
+    // Subtle dark readability vignette behind center text block only (preserves spider & world map!)
+    const scrim = ctx.createRadialGradient(515, 315, 40, 515, 315, 290)
+    scrim.addColorStop(0, 'rgba(3,5,10,0.62)')
+    scrim.addColorStop(1, 'rgba(3,5,10,0)')
+    ctx.fillStyle = scrim
+    ctx.fillRect(260, 150, 500, 340)
 
-    // Logo / Spider emblem + Branding
+    // 2. Top HUD micro-bar + barcode
+    ctx.fillStyle = 'rgba(200,214,234,0.62)'
+    ctx.font = '600 10.5px monospace'
+    ctx.fillText('SLC://IDENTITY.SYS   |   MEMBER_VERIFICATION   |   CR80   |   v3.0', 76, 48)
+    const bxStart = CARD_W - 168
+    ctx.fillStyle = 'rgba(218,228,242,0.58)'
+    for (let i = 0; i < 18; i++) {
+      const bw = i % 3 === 0 ? 3 : i % 2 === 0 ? 2 : 1
+      ctx.fillRect(bxStart + i * 5.2, 36, bw, 14)
+    }
+
+    // 3. Top-left brand lockup
     if (logoSrc) {
       const lImg = await loadSafeImage(logoSrc)
-      if (lImg) ctx.drawImage(lImg, 52, 54, 58, 58)
+      if (lImg) ctx.drawImage(lImg, 64, 72, 62, 62)
     } else {
-      drawSpiderEmblem(ctx, 82, 84, 0.72, layout.accent)
+      drawSpiderEmblem(ctx, 102, 102, 0.78, layout.accent)
     }
-    ctx.fillStyle = '#f4f7fc'
-    ctx.font = `800 37px ${layout.font}`
-    ctx.fillText('SALTI', 128, 88)
     ctx.fillStyle = layout.accent
-    ctx.fillText('COR', 238, 88)
-    ctx.fillStyle = '#9db0cb'
-    ctx.font = '600 12px monospace'
-    ctx.fillText('THE CYBER SPIDER  ·  MEMBER VERIFICATION', 128, 110)
+    ctx.fillRect(150, 74, 3, 56)
 
-    // Live status pill
+    ctx.font = `900 48px ${layout.font}`
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText('SALTI', 168, 114)
+    ctx.fillStyle = layout.accent
+    ctx.fillText('COR', 306, 114)
+    ctx.fillStyle = 'rgba(220,230,245,0.82)'
+    ctx.font = '600 12.5px monospace'
+    ctx.fillText('T H E   C Y B E R   S P I D E R', 170, 137)
+
+    // 4. Top-right octagonal green ACTIVE badge + VERIFIED MEMBER
     const st = (member.status ?? 'PENDING').toUpperCase()
     const isActive = st === 'ACTIVE'
-    ctx.fillStyle = isActive ? 'rgba(60,216,159,0.14)' : 'rgba(255,31,56,0.16)'
-    ctx.strokeStyle = isActive ? '#3cd89f' : '#ff475c'
-    ctx.lineWidth = 1.8
-    ctx.fillRect(CARD_W - 210, 56, 154, 38)
-    ctx.strokeRect(CARD_W - 210, 56, 154, 38)
-    ctx.fillStyle = isActive ? '#7ff0c6' : '#ff8c99'
-    ctx.font = '700 13px monospace'
+    const badgeColor = isActive ? '#10e87a' : '#ff475c'
+    ctx.save()
+    ctx.shadowColor = badgeColor
+    ctx.shadowBlur = 16
+    chamferPath(ctx, CARD_W - 224, 76, 168, 42, 10)
+    ctx.fillStyle = isActive ? 'rgba(6, 40, 24, 0.85)' : 'rgba(42, 8, 16, 0.85)'
+    ctx.fill()
+    ctx.lineWidth = 2.4
+    ctx.strokeStyle = badgeColor
+    ctx.stroke()
+    ctx.shadowBlur = 0
+    ctx.fillStyle = badgeColor
+    ctx.beginPath(); ctx.arc(CARD_W - 186, 97, 6, 0, Math.PI * 2); ctx.fill()
+    ctx.font = '800 18px sans-serif'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(isActive ? 'ACTIVE' : st, CARD_W - 170, 98)
+    ctx.textBaseline = 'alphabetic'
+    ctx.restore()
+    ctx.fillStyle = 'rgba(200,214,234,0.85)'
+    ctx.font = '600 10.5px monospace'
     ctx.textAlign = 'center'
-    ctx.fillText(isActive ? '● ACTIVE' : st, CARD_W - 133, 80)
+    ctx.fillText(isActive ? 'VERIFIED MEMBER' : 'NOT VERIFIED ACTIVE', CARD_W - 140, 134)
     ctx.textAlign = 'left'
 
-    // Member Photo
+    // 5. Left chamfered metallic + crimson glowing Portrait Frame
     const { x: px, y: py, w: pw, h: ph } = layout.photoPos
     ctx.save()
-    ctx.beginPath(); ctx.rect(px, py, pw, ph); ctx.clip()
-    ctx.fillStyle = '#0c1526'
+    ctx.shadowColor = layout.accent
+    ctx.shadowBlur = 22
+    chamferPath(ctx, px - 7, py - 7, pw + 14, ph + 14, 24)
+    ctx.strokeStyle = layout.accent
+    ctx.lineWidth = 3.5
+    ctx.stroke()
+    ctx.shadowBlur = 0
+    // Metallic outer bevel
+    chamferPath(ctx, px - 3, py - 3, pw + 6, ph + 6, 21)
+    const bevel = ctx.createLinearGradient(px, py, px + pw, py + ph)
+    bevel.addColorStop(0, '#c8d4e3'); bevel.addColorStop(0.5, '#3b4658'); bevel.addColorStop(1, '#c8d4e3')
+    ctx.strokeStyle = bevel
+    ctx.lineWidth = 5
+    ctx.stroke()
+    ctx.restore()
+
+    // Photo interior (clip to chamfered octagon)
+    ctx.save()
+    chamferPath(ctx, px, py, pw, ph, 19)
+    ctx.clip()
+    ctx.fillStyle = '#09111f'
     ctx.fillRect(px, py, pw, ph)
-    const img = photoSrc ? await loadSafeImage(photoSrc) : null
-    if (img) {
-      const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight)
+    const photo = photoSrc ? await loadSafeImage(photoSrc) : null
+    if (photo) {
+      const imgRatio = photo.naturalWidth / Math.max(1, photo.naturalHeight)
       const boxRatio = pw / ph
-      let dw = pw
-      let dh = ph
+      let dw = pw, dh = ph
       if (imgRatio > boxRatio) {
         dh = ph * layout.photoZoom; dw = dh * imgRatio
       } else {
         dw = pw * layout.photoZoom; dh = dw / imgRatio
       }
-      ctx.drawImage(img, px + (pw - dw) / 2 + layout.photoOffsetX, py + (ph - dh) / 2 + layout.photoOffsetY, dw, dh)
+      ctx.drawImage(photo, px + (pw - dw) / 2 + layout.photoOffsetX, py + (ph - dh) / 2 + layout.photoOffsetY, dw, dh)
     } else {
-      ctx.fillStyle = '#627692'; ctx.font = '700 50px monospace'; ctx.textAlign = 'center'
-      ctx.fillText(fields.full_name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase(), px + pw / 2, py + ph / 2 + 16)
+      // Subtle scanning radar circle + brackets + initials ONLY when no photo exists
+      ctx.strokeStyle = 'rgba(130,170,220,0.16)'; ctx.lineWidth = 1
+      ctx.beginPath(); ctx.arc(px + pw / 2, py + ph / 2, 74, 0, Math.PI * 2); ctx.stroke()
+      ctx.beginPath(); ctx.arc(px + pw / 2, py + ph / 2, 52, 0, Math.PI * 2); ctx.stroke()
+      drawBrackets(ctx, px + 46, py + 70, pw - 92, ph - 140, 20, 'rgba(170,195,225,0.45)', 2.4)
+      ctx.fillStyle = '#9aaec8'; ctx.font = '700 44px monospace'; ctx.textAlign = 'center'
+      ctx.fillText(fields.full_name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase(), px + pw / 2, py + ph / 2 + 15)
       ctx.textAlign = 'left'
     }
     ctx.restore()
-    ctx.strokeStyle = 'rgba(204,218,236,0.52)'
-    ctx.lineWidth = 2
-    ctx.strokeRect(px, py, pw, ph)
-    drawBrackets(ctx, px - 5, py - 5, pw + 10, ph + 10, 14, '#1b7eff')
 
-    // Personal Details Block
+    // 6. Center member information stack (matches reference hierarchy!)
     const { x: tx, y: ty } = layout.detailsPos
-    ctx.fillStyle = '#5ea5ff'; ctx.font = '600 12px monospace'
-    ctx.fillText('MEMBER NAME', tx, ty)
-    ctx.fillStyle = '#ffffff'; ctx.font = `800 ${layout.nameSize}px ${layout.font}`
-    ctx.fillText(fields.full_name.slice(0, 24), tx, ty + 40)
-    ctx.fillStyle = layout.accent; ctx.font = `700 19px ${layout.font}`
-    ctx.fillText(fields.designation, tx, ty + 74)
+    ctx.fillStyle = '#4cb3ff'
+    ctx.font = '700 11.5px monospace'
+    ctx.fillText('// MEMBER NAME', tx, ty)
 
-    ctx.strokeStyle = 'rgba(168,187,214,0.22)'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(tx, ty + 96); ctx.lineTo(CARD_W - 266, ty + 96); ctx.stroke()
+    ctx.save()
+    ctx.fillStyle = '#ffffff'
+    ctx.font = `italic 800 ${layout.nameSize}px ${layout.font}`
+    ctx.shadowColor = 'rgba(0,0,0,0.85)'
+    ctx.shadowBlur = 10
+    ctx.fillText(fields.full_name.slice(0, 25), tx, ty + 38)
+    ctx.restore()
 
-    ctx.fillStyle = '#8294ae'; ctx.font = '600 11px monospace'
-    ctx.fillText('MEMBER ID', tx, ty + 126)
-    ctx.fillText('DEPARTMENT', tx, ty + 186)
-    ctx.fillText('MEMBER SINCE', tx, ty + 246)
+    // Thin crimson separator
+    ctx.fillStyle = layout.accent
+    ctx.fillRect(tx, ty + 50, 396, 2)
 
-    ctx.fillStyle = '#eef3fa'; ctx.font = '700 22px monospace'
-    ctx.fillText(fields.member_id, tx, ty + 153)
-    ctx.font = `600 17px ${layout.font}`
-    ctx.fillText(fields.department.slice(0, 28), tx, ty + 212)
-    ctx.font = '700 17px monospace'
-    ctx.fillText(fields.member_since, tx, ty + 272)
-
-    // Optional Access Level — ONLY shown when defined in database
-    if (member.access_level) {
-      ctx.fillStyle = '#8294ae'; ctx.font = '600 11px monospace'
-      ctx.fillText('ACCESS LEVEL', tx + 165, ty + 246)
-      ctx.fillStyle = '#5ea5ff'; ctx.font = '700 16px monospace'
-      ctx.fillText(member.access_level.toUpperCase(), tx + 165, ty + 272)
+    // Designation + 4 slanted crimson slashes
+    ctx.fillStyle = '#ff4356'
+    ctx.font = `italic 700 18px ${layout.font}`
+    ctx.fillText(fields.designation, tx, ty + 78)
+    const desWidth = ctx.measureText(fields.designation).width
+    const slX = Math.min(tx + desWidth + 14, tx + 320)
+    ctx.fillStyle = 'rgba(255,31,56,0.75)'
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath()
+      ctx.moveTo(slX + i * 15, ty + 80)
+      ctx.lineTo(slX + i * 15 + 9, ty + 64)
+      ctx.lineTo(slX + i * 15 + 16, ty + 64)
+      ctx.lineTo(slX + i * 15 + 7, ty + 80)
+      ctx.closePath(); ctx.fill()
     }
 
-    // Individual Member Verification QR (FRONT)
+    // Four vector-icon rows
+    const rowLabelX = tx + 38
+    const rowValX = tx + 178
+    const rowY = [ty + 124, ty + 168, ty + 212, ty + 256]
+
+    // Row 1: MEMBER ID (glowing crimson angular pill)
+    drawRowIcon(ctx, 'id', tx, rowY[0])
+    ctx.fillStyle = '#c8d6ea'; ctx.font = '600 12.5px monospace'
+    ctx.fillText('MEMBER ID', rowLabelX, rowY[0] + 4)
+    drawGlowingPill(ctx, rowValX, rowY[0] - 16, 166, 32, fields.member_id, layout.accent)
+
+    // Row divider
+    ctx.fillStyle = 'rgba(180,200,228,0.14)'
+    ctx.fillRect(tx, rowY[0] + 24, 382, 1)
+
+    // Row 2: DEPARTMENT
+    drawRowIcon(ctx, 'dept', tx, rowY[1])
+    ctx.fillStyle = '#c8d6ea'; ctx.font = '600 12.5px monospace'
+    ctx.fillText('DEPARTMENT', rowLabelX, rowY[1] + 4)
+    ctx.fillStyle = '#f2f6fc'; ctx.font = `700 17.5px ${layout.font}`
+    ctx.fillText(fields.department.slice(0, 22), rowValX + 4, rowY[1] + 5)
+
+    ctx.fillStyle = 'rgba(180,200,228,0.14)'
+    ctx.fillRect(tx, rowY[1] + 24, 382, 1)
+
+    // Row 3: MEMBER SINCE
+    drawRowIcon(ctx, 'since', tx, rowY[2])
+    ctx.fillStyle = '#c8d6ea'; ctx.font = '600 12.5px monospace'
+    ctx.fillText('MEMBER SINCE', rowLabelX, rowY[2] + 4)
+    ctx.fillStyle = '#f2f6fc'; ctx.font = '700 17.5px monospace'
+    ctx.fillText(fields.member_since, rowValX + 4, rowY[2] + 5)
+
+    // Row 4: ACCESS LEVEL (only when present in actual data!)
+    if (member.access_level) {
+      ctx.fillStyle = 'rgba(180,200,228,0.14)'
+      ctx.fillRect(tx, rowY[2] + 24, 382, 1)
+      drawRowIcon(ctx, 'access', tx, rowY[3])
+      ctx.fillStyle = '#c8d6ea'; ctx.font = '600 12.5px monospace'
+      ctx.fillText('ACCESS LEVEL', rowLabelX, rowY[3] + 4)
+      drawGlowingPill(ctx, rowValX, rowY[3] - 16, 166, 32, member.access_level.toUpperCase(), layout.accent)
+    }
+
+    // Thin vertical silver divider between info stack and QR code
+    ctx.fillStyle = 'rgba(195,212,235,0.28)'
+    ctx.fillRect(732, 232, 1.5, 198)
+
+    // 7. Right framed real live QR code
     const { x: qx, y: qy, size: qs } = layout.qrPos
     const verifyQrData = await QRCode.toDataURL(member.verify_url, {
-      width: 260,
+      width: 280,
       margin: 1,
       color: { dark: '#04060b', light: '#ffffff' },
     })
     const verifyQrImg = await loadSafeImage(verifyQrData)
+    ctx.save()
+    ctx.shadowColor = layout.accent
+    ctx.shadowBlur = 16
+    drawBrackets(ctx, qx - 10, qy - 10, qs + 20, qs + 20, 26, layout.accent, 3.6)
+    ctx.restore()
     if (verifyQrImg) {
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(qx, qy, qs, qs)
-      ctx.drawImage(verifyQrImg, qx + 8, qy + 8, qs - 16, qs - 16)
-      ctx.strokeStyle = '#1b7eff'; ctx.lineWidth = 2.5
-      ctx.strokeRect(qx, qy, qs, qs)
+      ctx.drawImage(verifyQrImg, qx + 7, qy + 7, qs - 14, qs - 14)
     }
-    ctx.fillStyle = '#a9bbd4'; ctx.font = '600 10.5px monospace'; ctx.textAlign = 'center'
-    ctx.fillText('VERIFY MEMBER QR', qx + qs / 2, qy + qs + 19)
+    ctx.fillStyle = '#d4e1f2'
+    ctx.font = '600 11px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('[=]  VERIFY MEMBER QR', qx + qs / 2, qy + qs + 26)
     ctx.textAlign = 'left'
 
-    // Footer
-    ctx.strokeStyle = 'rgba(168,187,214,0.16)'
-    ctx.beginPath(); ctx.moveTo(54, 536); ctx.lineTo(CARD_W - 54, 536); ctx.stroke()
-    ctx.fillStyle = '#97a9c4'; ctx.font = '600 12.5px monospace'
-    ctx.fillText(layout.motto, 54, 570)
-    ctx.fillStyle = '#5ea5ff'; ctx.textAlign = 'right'
-    ctx.fillText('SALTICOR · BHUBANESWAR, IN', CARD_W - 54, 570)
-    ctx.textAlign = 'left'
+    // 8. Bottom angular footer panels + alternating hash strip
+    // Left chevron panel
+    ctx.fillStyle = 'rgba(8,14,26,0.78)'
+    ctx.strokeStyle = 'rgba(200,214,232,0.22)'
+    ctx.lineWidth = 1.2
+    chamferPath(ctx, 48, 540, 344, 40, 10)
+    ctx.fill(); ctx.stroke()
+    ctx.strokeStyle = layout.accent
+    ctx.lineWidth = 2.6
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.moveTo(68 + i * 9, 552); ctx.lineTo(75 + i * 9, 560); ctx.lineTo(68 + i * 9, 568); ctx.stroke()
+    }
+    ctx.fillStyle = '#eef3fa'
+    ctx.font = '600 11.5px monospace'
+    ctx.fillText(layout.motto, 104, 564)
+
+    // Right chevron panel
+    chamferPath(ctx, CARD_W - 324, 540, 276, 40, 10)
+    ctx.fillStyle = 'rgba(8,14,26,0.78)'; ctx.fill()
+    ctx.strokeStyle = 'rgba(200,214,232,0.22)'; ctx.lineWidth = 1.2; ctx.stroke()
+    // Crimson pin icon
+    ctx.fillStyle = layout.accent
+    ctx.beginPath(); ctx.arc(CARD_W - 298, 557, 6.5, 0, Math.PI * 2); ctx.fill()
+    ctx.beginPath(); ctx.moveTo(CARD_W - 304, 560); ctx.lineTo(CARD_W - 298, 570); ctx.lineTo(CARD_W - 292, 560); ctx.closePath(); ctx.fill()
+    ctx.fillStyle = '#04060b'; ctx.beginPath(); ctx.arc(CARD_W - 298, 557, 2.4, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = '#eef3fa'; ctx.font = '600 11.5px monospace'
+    ctx.fillText('SALTICOR • BHUBANESWAR, INDIA', CARD_W - 282, 564)
+
+    // Bottom center alternating red & blue angled hash marks
+    for (let i = 0; i < 14; i++) {
+      ctx.fillStyle = i < 7 ? layout.accent : '#1b7eff'
+      ctx.beginPath()
+      const hx = 374 + i * 19
+      ctx.moveTo(hx, 610); ctx.lineTo(hx + 8, 598); ctx.lineTo(hx + 17, 598); ctx.lineTo(hx + 9, 610); ctx.closePath(); ctx.fill()
+    }
   }
 
   const renderBack = async (canvas: HTMLCanvasElement) => {
@@ -456,38 +610,27 @@ export function IdCardStudio({
 
     const bg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H)
     bg.addColorStop(0, t.c1); bg.addColorStop(0.55, t.c2); bg.addColorStop(1, t.c3)
-    ctx.fillStyle = bg
-    ctx.fillRect(0, 0, CARD_W, CARD_H)
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CARD_W, CARD_H)
 
     if (t.bgImage) {
       const bgImg = await loadSafeImage(t.bgImage)
       if (bgImg) {
-        ctx.save()
-        ctx.globalAlpha = 0.65
-        const ir = bgImg.naturalWidth / Math.max(1, bgImg.naturalHeight)
-        const cr = CARD_W / CARD_H
+        ctx.save(); ctx.globalAlpha = 0.6
+        const ir = bgImg.naturalWidth / Math.max(1, bgImg.naturalHeight); const cr = CARD_W / CARD_H
         let dw = CARD_W, dh = CARD_H, dx = 0, dy = 0
         if (ir > cr) { dw = CARD_H * ir; dx = (CARD_W - dw) / 2 } else { dh = CARD_W / ir; dy = (CARD_H - dh) / 2 }
-        ctx.drawImage(bgImg, dx, dy, dw, dh)
-        ctx.restore()
-        ctx.fillStyle = 'rgba(4,6,11,0.58)'
-        ctx.fillRect(0, 0, CARD_W, CARD_H)
+        ctx.drawImage(bgImg, dx, dy, dw, dh); ctx.restore()
+        ctx.fillStyle = 'rgba(4,6,11,0.58)'; ctx.fillRect(0, 0, CARD_W, CARD_H)
       }
     } else {
       if (layout.showGrid) drawWebCircuit(ctx, CARD_W / 2, CARD_H / 2, 5)
       ctx.fillStyle = layout.accent; ctx.fillRect(0, 0, CARD_W, 9)
       ctx.fillStyle = '#1b7eff'; ctx.fillRect(0, CARD_H - 7, CARD_W, 7)
-      ctx.strokeStyle = 'rgba(204,218,236,0.24)'; ctx.lineWidth = 1.5
-      ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
-      drawBrackets(ctx, 24, 24, CARD_W - 48, CARD_H - 48, 22, '#1b7eff')
+      ctx.strokeStyle = 'rgba(204,218,236,0.24)'; ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
     }
 
-    // Subtle spider watermark
-    ctx.save(); ctx.globalAlpha = 0.1; drawSpiderEmblem(ctx, CARD_W / 2, CARD_H / 2 + 12, 3.2, layout.accent); ctx.restore()
-
-    // Large Organization Branding
     ctx.textAlign = 'center'
-    ctx.fillStyle = '#f4f7fc'; ctx.font = `800 46px ${layout.font}`
+    ctx.fillStyle = '#f4f7fc'; ctx.font = `900 46px ${layout.font}`
     ctx.fillText('SALTICOR', CARD_W / 2, 108)
     ctx.fillStyle = layout.accent; ctx.font = '600 14px monospace'
     ctx.fillText(layout.motto, CARD_W / 2, 140)
@@ -496,7 +639,6 @@ export function IdCardStudio({
     ctx.strokeStyle = 'rgba(168,187,214,0.22)'
     ctx.beginPath(); ctx.moveTo(64, 168); ctx.lineTo(CARD_W - 64, 168); ctx.stroke()
 
-    // Left column: Org description, verification instructions, validity, issue date
     ctx.fillStyle = '#5ea5ff'; ctx.font = '700 12.5px monospace'
     ctx.fillText('ORGANIZATION', 64, 210)
     ctx.fillStyle = '#c8d4e5'; ctx.font = `400 15px ${layout.font}`
@@ -509,39 +651,26 @@ export function IdCardStudio({
     ctx.fillText('• Scan the FRONT QR code to verify this specific member live.', 64, 336)
     ctx.fillText('• Scan the BACK QR code to visit the official SALTICOR website.', 64, 360)
 
-    ctx.fillStyle = '#8294ae'; ctx.font = '600 11px monospace'
-    ctx.fillText('OFFICIAL WEBSITE', 64, 412)
-    ctx.fillStyle = '#5ea5ff'; ctx.font = '600 13.5px monospace'
-    ctx.fillText(layout.website, 64, 434)
+    ctx.fillStyle = '#8294ae'; ctx.font = '600 11px monospace'; ctx.fillText('OFFICIAL WEBSITE', 64, 412)
+    ctx.fillStyle = '#5ea5ff'; ctx.font = '600 13.5px monospace'; ctx.fillText(layout.website, 64, 434)
 
-    ctx.fillStyle = '#8294ae'; ctx.font = '600 11px monospace'
-    ctx.fillText('ISSUE DATE', 64, 480)
-    ctx.fillStyle = '#eef3fa'; ctx.font = '700 16px monospace'
-    ctx.fillText(fields.issue_date, 64, 504)
+    ctx.fillStyle = '#8294ae'; ctx.font = '600 11px monospace'; ctx.fillText('ISSUE DATE', 64, 480)
+    ctx.fillStyle = '#eef3fa'; ctx.font = '700 16px monospace'; ctx.fillText(fields.issue_date, 64, 504)
+    ctx.fillStyle = '#3cd89f'; ctx.font = '600 12px monospace'; ctx.fillText('Valid while membership status is ACTIVE.', 64, 534)
 
-    ctx.fillStyle = '#3cd89f'; ctx.font = '600 12px monospace'
-    ctx.fillText('Valid while membership status is ACTIVE.', 64, 534)
-
-    // Right column: SEPARATE Website Homepage QR Code + Founder Signature
+    // Separate Back Website Homepage QR Code
     const bqs = layout.backQrSize
     const bqx = CARD_W - 64 - bqs
     const bqy = 198
-    const siteQrData = await QRCode.toDataURL(OFFICIAL_HOMEPAGE_URL, {
-      width: 240,
-      margin: 1,
-      color: { dark: '#04060b', light: '#ffffff' },
-    })
+    const siteQrData = await QRCode.toDataURL(OFFICIAL_HOMEPAGE_URL, { width: 240, margin: 1, color: { dark: '#04060b', light: '#ffffff' } })
     const siteQrImg = await loadSafeImage(siteQrData)
     if (siteQrImg) {
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(bqx, bqy, bqs, bqs)
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(bqx, bqy, bqs, bqs)
       ctx.drawImage(siteQrImg, bqx + 7, bqy + 7, bqs - 14, bqs - 14)
-      ctx.strokeStyle = layout.accent; ctx.lineWidth = 2.2
-      ctx.strokeRect(bqx, bqy, bqs, bqs)
+      ctx.strokeStyle = layout.accent; ctx.lineWidth = 2.2; ctx.strokeRect(bqx, bqy, bqs, bqs)
     }
     ctx.fillStyle = '#a9bbd4'; ctx.font = '600 10px monospace'; ctx.textAlign = 'center'
     ctx.fillText('OFFICIAL WEBSITE QR', bqx + bqs / 2, bqy + bqs + 18)
-    ctx.textAlign = 'left'
 
     const { x: sx, y: sy, w: sw, h: sh } = layout.sigPos
     if (sigSrc) {
@@ -550,10 +679,8 @@ export function IdCardStudio({
     }
     ctx.strokeStyle = 'rgba(204,218,236,0.45)'
     ctx.beginPath(); ctx.moveTo(sx, sy + sh + 4); ctx.lineTo(sx + sw, sy + sh + 4); ctx.stroke()
-    ctx.fillStyle = '#9aaabe'; ctx.font = '600 10.5px monospace'; ctx.textAlign = 'center'
+    ctx.fillStyle = '#9aaabe'; ctx.font = '600 10.5px monospace'
     ctx.fillText('AUTHORIZED SIGNATURE · FOUNDER', sx + sw / 2, sy + sh + 20)
-
-    // Bottom secondary phrase
     ctx.fillStyle = '#899cb8'; ctx.font = '600 11.5px monospace'
     ctx.fillText(layout.secondaryPhrase, CARD_W / 2, 586)
     ctx.textAlign = 'left'
@@ -587,9 +714,9 @@ export function IdCardStudio({
     const pt = getPt(e)
     const { id, dx, dy } = dragState.current
     setLayout(prev => {
-      if (id === 'photo') return { ...prev, photoPos: { ...prev.photoPos, x: Math.max(28, Math.min(CARD_W - prev.photoPos.w - 28, pt.x - dx)), y: Math.max(124, Math.min(CARD_H - prev.photoPos.h - 28, pt.y - dy)) } }
-      if (id === 'qr') return { ...prev, qrPos: { ...prev.qrPos, x: Math.max(28, Math.min(CARD_W - prev.qrPos.size - 28, pt.x - dx)), y: Math.max(124, Math.min(CARD_H - prev.qrPos.size - 40, pt.y - dy)) } }
-      if (id === 'details') return { ...prev, detailsPos: { x: Math.max(28, Math.min(CARD_W - 220, pt.x - dx)), y: Math.max(140, Math.min(CARD_H - 250, pt.y - dy)) } }
+      if (id === 'photo') return { ...prev, photoPos: { ...prev.photoPos, x: Math.max(24, Math.min(CARD_W - prev.photoPos.w - 24, pt.x - dx)), y: Math.max(124, Math.min(CARD_H - prev.photoPos.h - 24, pt.y - dy)) } }
+      if (id === 'qr') return { ...prev, qrPos: { ...prev.qrPos, x: Math.max(24, Math.min(CARD_W - prev.qrPos.size - 24, pt.x - dx)), y: Math.max(124, Math.min(CARD_H - prev.qrPos.size - 40, pt.y - dy)) } }
+      if (id === 'details') return { ...prev, detailsPos: { x: Math.max(24, Math.min(CARD_W - 220, pt.x - dx)), y: Math.max(140, Math.min(CARD_H - 250, pt.y - dy)) } }
       return prev
     })
   }
@@ -606,8 +733,7 @@ export function IdCardStudio({
     const r = c.getBoundingClientRect()
     drawingSig.current = true
     ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.moveTo(((e.clientX - r.left) / r.width) * c.width, ((e.clientY - r.top) / r.height) * c.height)
+    ctx.beginPath(); ctx.moveTo(((e.clientX - r.left) / r.width) * c.width, ((e.clientY - r.top) / r.height) * c.height)
   }
   const sigMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!drawingSig.current || !sigPadRef.current) return
@@ -621,31 +747,21 @@ export function IdCardStudio({
     drawingSig.current = false
     setSigSrc(sigPadRef.current.toDataURL('image/png'))
   }
-  const clearSig = () => {
-    sigPadRef.current?.getContext('2d')?.clearRect(0, 0, 420, 100)
-    setSigSrc('')
-  }
+  const clearSig = () => { sigPadRef.current?.getContext('2d')?.clearRect(0, 0, 420, 100); setSigSrc('') }
 
   const saveTemplate = (customName?: string) => {
-    const name = (customName ?? templateName).trim()
-    if (!name) return
+    const name = (customName ?? templateName).trim(); if (!name) return
     const next = [...templates.filter(t => t.name !== name), { name, layout }]
-    setTemplates(next)
-    localStorage.setItem(TEMPLATE_KEY, JSON.stringify(next))
-    setTemplateName('')
+    setTemplates(next); localStorage.setItem(TEMPLATE_KEY, JSON.stringify(next)); setTemplateName('')
   }
-
   const duplicateTemplate = (tpl: SavedTemplate) => {
     const copyName = `${tpl.name} Copy`
     const next = [...templates.filter(t => t.name !== copyName), { name: copyName, layout: { ...tpl.layout } }]
-    setTemplates(next)
-    localStorage.setItem(TEMPLATE_KEY, JSON.stringify(next))
+    setTemplates(next); localStorage.setItem(TEMPLATE_KEY, JSON.stringify(next))
   }
-
   const deleteTemplate = (name: string) => {
     const next = templates.filter(t => t.name !== name)
-    setTemplates(next)
-    localStorage.setItem(TEMPLATE_KEY, JSON.stringify(next))
+    setTemplates(next); localStorage.setItem(TEMPLATE_KEY, JSON.stringify(next))
   }
 
   const exportPdf = async (mode: 'digital_pdf' | 'physical_pvc') => {
@@ -661,13 +777,11 @@ export function IdCardStudio({
       pdf.addImage(frontImg, 'PNG', 0, 0, CR80_W_MM, CR80_H_MM)
       pdf.addPage([CR80_W_MM, CR80_H_MM], 'landscape')
       pdf.addImage(backImg, 'PNG', 0, 0, CR80_W_MM, CR80_H_MM)
-      pdf.save(`${fields.member_id}-digital-id-card-v3.pdf`)
+      pdf.save(`${fields.member_id}-dark-command-digital.pdf`)
     } else {
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
-      pdf.setFontSize(12)
-      pdf.text(`SALTICOR — Print-Ready CR80 PVC Sheet (300 DPI) · ${fields.member_id}`, 20, 22)
-      pdf.setFontSize(9)
-      pdf.text('Cut along crop marks. Exact dimensions: 85.6 mm × 54.0 mm (100% scale).', 20, 29)
+      pdf.setFontSize(12); pdf.text(`SALTICOR — Print-Ready CR80 PVC Sheet (300 DPI) · ${fields.member_id}`, 20, 22)
+      pdf.setFontSize(9); pdf.text('Cut along crop marks. Exact dimensions: 85.6 mm × 54.0 mm (100% scale).', 20, 29)
       const x = 62
       const drawMarks = (yTop: number) => {
         pdf.setDrawColor(100, 100, 100); pdf.setLineWidth(0.2); const m = 4
@@ -678,7 +792,7 @@ export function IdCardStudio({
       }
       pdf.setFontSize(8); pdf.text('FRONT (MEMBER VERIFICATION QR)', x, 46); pdf.addImage(frontImg, 'PNG', x, 50, CR80_W_MM, CR80_H_MM); drawMarks(50)
       pdf.text('BACK (OFFICIAL WEBSITE QR)', x, 128); pdf.addImage(backImg, 'PNG', x, 132, CR80_W_MM, CR80_H_MM); drawMarks(132)
-      pdf.save(`${fields.member_id}-pvc-print-ready-cr80-v3.pdf`)
+      pdf.save(`${fields.member_id}-dark-command-pvc-cr80.pdf`)
     }
     setBusy(false)
     onIssued?.(mode)
@@ -695,7 +809,7 @@ export function IdCardStudio({
           onPointerMove={onFrontMove}
           onPointerUp={() => { dragState.current = null }}
           onPointerLeave={() => { dragState.current = null }}
-          aria-label="Front CR80 membership card"
+          aria-label="Front CR80 DARK COMMAND membership card"
         />
         <canvas
           ref={backRef}
@@ -707,7 +821,7 @@ export function IdCardStudio({
           {side === 'front'
             ? readOnly
               ? 'Front: Individual Member Verification QR'
-              : 'Front: Drag Photo, Name Block or Verification QR to reposition.'
+              : 'Front: Drag Photo, Info Stack or Verification QR directly on the card.'
             : 'Back: Separate Official SALTICOR Website QR'}
         </small>
       </div>
@@ -750,9 +864,9 @@ export function IdCardStudio({
               </select>
             </label>
             <label className="form-field"><span>Accent Color</span><input type="color" value={layout.accent} onChange={e => setLayout({ ...layout, accent: e.target.value })} style={{ padding: 4, height: 42 }} /></label>
-            <label className="form-field"><span>Name Size ({layout.nameSize}px)</span><input type="range" min={22} max={46} value={layout.nameSize} onChange={e => setLayout({ ...layout, nameSize: Number(e.target.value) })} /></label>
+            <label className="form-field"><span>Name Size ({layout.nameSize}px)</span><input type="range" min={22} max={44} value={layout.nameSize} onChange={e => setLayout({ ...layout, nameSize: Number(e.target.value) })} /></label>
             <label className="form-field"><span>Photo Zoom ({layout.photoZoom.toFixed(1)}×)</span><input type="range" min={1} max={2.4} step={0.1} value={layout.photoZoom} onChange={e => setLayout({ ...layout, photoZoom: Number(e.target.value) })} /></label>
-            <label className="form-field"><span>Front QR Size ({layout.qrPos.size}px)</span><input type="range" min={130} max={220} value={layout.qrPos.size} onChange={e => setLayout({ ...layout, qrPos: { ...layout.qrPos, size: Number(e.target.value) } })} /></label>
+            <label className="form-field"><span>Front QR Size ({layout.qrPos.size}px)</span><input type="range" min={140} max={220} value={layout.qrPos.size} onChange={e => setLayout({ ...layout, qrPos: { ...layout.qrPos, size: Number(e.target.value) } })} /></label>
             <label className="form-field"><span>Back Website QR Size ({layout.backQrSize}px)</span><input type="range" min={120} max={190} value={layout.backQrSize} onChange={e => setLayout({ ...layout, backQrSize: Number(e.target.value) })} /></label>
             <label className="form-field"><span>Photo X / Y Offset</span>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -790,7 +904,7 @@ export function IdCardStudio({
             <input
               value={templateName}
               onChange={e => setTemplateName(e.target.value)}
-              placeholder="Template name (e.g. Salticor V3)"
+              placeholder="Template name (e.g. Dark Command)"
               style={{ background: '#070c16', border: '1px solid var(--line-strong)', padding: '9px 12px', color: '#fff', fontSize: 13 }}
             />
             <button type="button" className="button button-small button-blue" onClick={() => saveTemplate()}>
