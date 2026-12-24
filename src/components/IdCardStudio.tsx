@@ -17,7 +17,7 @@ export type IdCardSubject = {
   status?: string
 }
 
-type ThemeKey = 'obsidian' | 'crimson' | 'electric' | 'steel'
+type ThemeKey = 'dark_command' | 'obsidian' | 'crimson' | 'electric' | 'steel'
 type FontKey = 'sans-serif' | 'monospace' | 'Georgia, serif'
 type DraggableId = 'photo' | 'details' | 'qr'
 
@@ -49,7 +49,17 @@ const CARD_H = 638
 const TEMPLATE_KEY = 'salticor_id_templates_v3'
 export const OFFICIAL_HOMEPAGE_URL = 'https://salticor-website.uttakaladeba-codes.workers.dev/'
 
-const THEMES: Record<ThemeKey, { label: string; c1: string; c2: string; c3: string; accent: string }> = {
+const DARK_COMMAND_BG = '/assets/visuals/dark-command-bg.jpg'
+
+const THEMES: Record<ThemeKey, { label: string; c1: string; c2: string; c3: string; accent: string; bgImage?: string }> = {
+  dark_command: {
+    label: 'DARK COMMAND — CYBER SPIDER',
+    c1: '#04060b',
+    c2: '#070d1a',
+    c3: '#04060b',
+    accent: '#ff1f38',
+    bgImage: DARK_COMMAND_BG,
+  },
   obsidian: { label: 'Cyber Obsidian', c1: '#04060c', c2: '#081226', c3: '#120612', accent: '#ff1f38' },
   crimson: { label: 'Crimson Command', c1: '#0b0306', c2: '#1b070e', c3: '#060a16', accent: '#ff2b44' },
   electric: { label: 'Electric Grid', c1: '#030812', c2: '#091f3d', c3: '#04060c', accent: '#1b7eff' },
@@ -267,32 +277,50 @@ export function IdCardStudio({
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, CARD_W, CARD_H)
 
-    // Holographic corner glow
-    const blueGlow = ctx.createRadialGradient(840, 120, 20, 840, 120, 320)
-    blueGlow.addColorStop(0, 'rgba(27,126,255,0.22)'); blueGlow.addColorStop(1, 'transparent')
-    ctx.fillStyle = blueGlow; ctx.fillRect(0, 0, CARD_W, CARD_H)
-
-    if (bgSrc) {
-      const bgImg = await loadSafeImage(bgSrc)
-      if (bgImg) { ctx.save(); ctx.globalAlpha = 0.25; ctx.drawImage(bgImg, 0, 0, CARD_W, CARD_H); ctx.restore() }
+    // Reusable template background asset (e.g. DARK COMMAND — CYBER SPIDER)
+    const activeBg = bgSrc || t.bgImage || ''
+    if (activeBg) {
+      const bgImg = await loadSafeImage(activeBg)
+      if (bgImg) {
+        ctx.save()
+        ctx.globalAlpha = bgSrc ? 0.35 : 0.96
+        const ir = bgImg.naturalWidth / Math.max(1, bgImg.naturalHeight)
+        const cr = CARD_W / CARD_H
+        let dw = CARD_W, dh = CARD_H, dx = 0, dy = 0
+        if (ir > cr) { dw = CARD_H * ir; dx = (CARD_W - dw) / 2 } else { dh = CARD_W / ir; dy = (CARD_H - dh) / 2 }
+        ctx.drawImage(bgImg, dx, dy, dw, dh)
+        ctx.restore()
+      }
     }
 
-    if (layout.showGrid) {
-      drawWebCircuit(ctx, 860, 300, 5)
+    if (!t.bgImage) {
+      // Holographic corner glow for procedural themes
+      const blueGlow = ctx.createRadialGradient(840, 120, 20, 840, 120, 320)
+      blueGlow.addColorStop(0, 'rgba(27,126,255,0.22)'); blueGlow.addColorStop(1, 'transparent')
+      ctx.fillStyle = blueGlow; ctx.fillRect(0, 0, CARD_W, CARD_H)
+
+      if (layout.showGrid) drawWebCircuit(ctx, 860, 300, 5)
+
+      // Dual edge accent bars
+      const trim = ctx.createLinearGradient(0, 0, CARD_W, 0)
+      trim.addColorStop(0, layout.accent); trim.addColorStop(0.5, '#1b7eff'); trim.addColorStop(1, layout.accent)
+      ctx.fillStyle = trim
+      ctx.fillRect(0, 0, CARD_W, 9)
+      ctx.fillRect(0, CARD_H - 7, CARD_W, 7)
+
+      // Metallic silver bevel border + corner markers
+      ctx.strokeStyle = 'rgba(204,218,236,0.26)'
+      ctx.lineWidth = 1.5
+      ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
+      drawBrackets(ctx, 24, 24, CARD_W - 48, CARD_H - 48, 22, layout.accent)
+    } else {
+      // Subtle translucent dark scrim in center for ultra-readable text over Dark Command
+      const scrim = ctx.createRadialGradient(505, 310, 80, 505, 310, 380)
+      scrim.addColorStop(0, 'rgba(4,6,11,0.52)')
+      scrim.addColorStop(1, 'rgba(4,6,11,0.08)')
+      ctx.fillStyle = scrim
+      ctx.fillRect(0, 0, CARD_W, CARD_H)
     }
-
-    // Dual edge accent bars
-    const trim = ctx.createLinearGradient(0, 0, CARD_W, 0)
-    trim.addColorStop(0, layout.accent); trim.addColorStop(0.5, '#1b7eff'); trim.addColorStop(1, layout.accent)
-    ctx.fillStyle = trim
-    ctx.fillRect(0, 0, CARD_W, 9)
-    ctx.fillRect(0, CARD_H - 7, CARD_W, 7)
-
-    // Metallic silver bevel border + corner markers
-    ctx.strokeStyle = 'rgba(204,218,236,0.26)'
-    ctx.lineWidth = 1.5
-    ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
-    drawBrackets(ctx, 24, 24, CARD_W - 48, CARD_H - 48, 22, layout.accent)
 
     // Security microtext strip
     ctx.fillStyle = 'rgba(160,185,220,0.28)'
@@ -431,13 +459,28 @@ export function IdCardStudio({
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, CARD_W, CARD_H)
 
-    if (layout.showGrid) drawWebCircuit(ctx, CARD_W / 2, CARD_H / 2, 5)
-
-    ctx.fillStyle = layout.accent; ctx.fillRect(0, 0, CARD_W, 9)
-    ctx.fillStyle = '#1b7eff'; ctx.fillRect(0, CARD_H - 7, CARD_W, 7)
-    ctx.strokeStyle = 'rgba(204,218,236,0.24)'; ctx.lineWidth = 1.5
-    ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
-    drawBrackets(ctx, 24, 24, CARD_W - 48, CARD_H - 48, 22, '#1b7eff')
+    if (t.bgImage) {
+      const bgImg = await loadSafeImage(t.bgImage)
+      if (bgImg) {
+        ctx.save()
+        ctx.globalAlpha = 0.65
+        const ir = bgImg.naturalWidth / Math.max(1, bgImg.naturalHeight)
+        const cr = CARD_W / CARD_H
+        let dw = CARD_W, dh = CARD_H, dx = 0, dy = 0
+        if (ir > cr) { dw = CARD_H * ir; dx = (CARD_W - dw) / 2 } else { dh = CARD_W / ir; dy = (CARD_H - dh) / 2 }
+        ctx.drawImage(bgImg, dx, dy, dw, dh)
+        ctx.restore()
+        ctx.fillStyle = 'rgba(4,6,11,0.58)'
+        ctx.fillRect(0, 0, CARD_W, CARD_H)
+      }
+    } else {
+      if (layout.showGrid) drawWebCircuit(ctx, CARD_W / 2, CARD_H / 2, 5)
+      ctx.fillStyle = layout.accent; ctx.fillRect(0, 0, CARD_W, 9)
+      ctx.fillStyle = '#1b7eff'; ctx.fillRect(0, CARD_H - 7, CARD_W, 7)
+      ctx.strokeStyle = 'rgba(204,218,236,0.24)'; ctx.lineWidth = 1.5
+      ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
+      drawBrackets(ctx, 24, 24, CARD_W - 48, CARD_H - 48, 22, '#1b7eff')
+    }
 
     // Subtle spider watermark
     ctx.save(); ctx.globalAlpha = 0.1; drawSpiderEmblem(ctx, CARD_W / 2, CARD_H / 2 + 12, 3.2, layout.accent); ctx.restore()
