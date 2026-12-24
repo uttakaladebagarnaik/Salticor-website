@@ -199,6 +199,50 @@ export function AdminConsole() {
     if (!error) await loadAll()
   }
 
+  async function resendInvitation(invitationId: string, memberId: string) {
+    if (!apiBase || !supabase) {
+      setMessage('Configure VITE_API_URL and Supabase to resend invitations.')
+      return
+    }
+    if (busy) return
+    setBusy(true)
+    setMessage('')
+    try {
+      const { data: sess } = await supabase.auth.getSession()
+      const jwt = sess.session?.access_token
+      if (!jwt) {
+        setMessage('Session expired. Please sign in again.')
+        return
+      }
+      const res = await fetch(`${apiBase}/api/admin/resend-invitation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+        body: JSON.stringify({ invitation_id: invitationId, member_id: memberId }),
+      })
+      const payload = (await res.json()) as {
+        ok?: boolean
+        error?: string
+        member_id?: string
+        email_provider?: string
+        email_http_status?: number
+        email_status?: string
+        email_error?: string | null
+      }
+      if (!res.ok || payload.email_status === 'failed') {
+        setMessage(
+          `Retry failed for ${memberId}${payload.email_http_status ? ` (HTTP ${payload.email_http_status})` : ''}: ${payload.email_error ?? payload.error ?? 'Unknown error'}`,
+        )
+      } else {
+        setMessage(`Token rotated & invitation resent for ${memberId} via ${payload.email_provider ?? 'supabase'}.`)
+        await loadAll()
+      }
+    } catch {
+      setMessage('Could not reach Worker API.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function rotateQr(memberUuid: string) {
     if (!apiBase || !supabase) {
       setMessage('Configure VITE_API_URL to rotate hashed QR tokens via the Cloudflare Worker.')
@@ -385,18 +429,32 @@ export function AdminConsole() {
             <div className="eco-card">
               <span className="panel-label">MEMBER INVITATIONS</span>
               {invitations.length ? (
-                invitations.map(inv => (
-                  <div className="managed-row" key={String(inv.id)}>
-                    <div>
-                      <b>
-                        {String(inv.member_id)} · {String(inv.full_name)}
-                      </b>
-                      <small>
-                        State: {String(inv.state).toUpperCase()} · Expires {new Date(String(inv.expires_at)).toLocaleDateString()}
-                      </small>
+                invitations.map(inv => {
+                  const invState = String(inv.state ?? '')
+                  const canResend = invState === 'pending' || invState === 'expired'
+                  return (
+                    <div className="managed-row" key={String(inv.id)}>
+                      <div>
+                        <b>
+                          {String(inv.member_id)} · {String(inv.full_name)}
+                        </b>
+                        <small>
+                          State: {invState.toUpperCase()} · Expires {new Date(String(inv.expires_at)).toLocaleDateString()}
+                        </small>
+                      </div>
+                      {canResend && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="button button-small button-blue"
+                          onClick={() => void resendInvitation(String(inv.id), String(inv.member_id))}
+                        >
+                          {busy ? 'Sending…' : 'Resend Invite'}
+                        </button>
+                      )}
                     </div>
-                  </div>
-                ))
+                  )
+                })
               ) : (
                 <p className="dashboard-muted">No invitations created yet.</p>
               )}

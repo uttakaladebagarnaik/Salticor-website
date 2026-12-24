@@ -301,6 +301,16 @@ export default {
       const inviteUrl = `${env.SITE_URL.replace(/\/$/, '')}/invite?token=${encodeURIComponent(inviteToken)}&email=${encodeURIComponent(email)}&provider=${provider}`
 
       if (provider === 'supabase') {
+        console.log(
+          JSON.stringify({
+            event: 'invite_supabase_request',
+            member_id: memberId,
+            recipient: maskEmail(email),
+            provider: 'supabase',
+            has_redirect_to: Boolean(inviteUrl),
+          }),
+        )
+
         const sbInviteRes = await fetch(
           `${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/invite?redirect_to=${encodeURIComponent(inviteUrl)}`,
           {
@@ -316,11 +326,37 @@ export default {
             }),
           },
         )
-        const sbPayload = (await sbInviteRes.json().catch(() => ({}))) as { msg?: string; message?: string; id?: string }
+        const rawText = await sbInviteRes.text()
+        let sbPayload: { msg?: string; message?: string; error_code?: string; code?: number | string; id?: string } = {}
+        try {
+          sbPayload = rawText ? (JSON.parse(rawText) as typeof sbPayload) : {}
+        } catch {
+          sbPayload = {}
+        }
         const sentOk = sbInviteRes.ok
-        const errMsg = sentOk ? null : sbPayload.msg ?? sbPayload.message ?? `Supabase Auth HTTP ${sbInviteRes.status}`
+        const sanitizedError = sentOk
+          ? null
+          : [
+              sbPayload.error_code ? `[${sbPayload.error_code}]` : null,
+              sbPayload.msg ?? sbPayload.message ?? `Supabase Auth HTTP ${sbInviteRes.status}`,
+            ]
+              .filter(Boolean)
+              .join(' ')
 
-        await sbRest(env, '/rest/v1/email_delivery_logs', {
+        console.log(
+          JSON.stringify({
+            event: 'invite_supabase_response',
+            member_id: memberId,
+            recipient: maskEmail(email),
+            status: sbInviteRes.status,
+            ok: sentOk,
+            error_code: sbPayload.error_code ?? null,
+            error_message: sanitizedError,
+            user_created_id_present: Boolean(sbPayload.id),
+          }),
+        )
+
+        const logRes = await sbRest(env, '/rest/v1/email_delivery_logs', {
           method: 'POST',
           body: JSON.stringify({
             recipient_masked: maskEmail(email),
@@ -328,18 +364,28 @@ export default {
             subject: 'SALTICOR — Invitation (Supabase Auth)',
             provider_message_id: sbPayload.id ?? null,
             status: sentOk ? 'sent' : 'failed',
-            error_summary: errMsg,
+            error_summary: sanitizedError,
             triggered_by: founder.uid,
           }),
         })
+        if (!logRes.ok) {
+          console.error(
+            JSON.stringify({
+              event: 'email_delivery_log_write_failed',
+              member_id: memberId,
+              status: logRes.status,
+            }),
+          )
+        }
 
         return json(
           {
             ok: sentOk,
             member_id: memberId,
             email_provider: 'supabase',
+            email_http_status: sbInviteRes.status,
             email_status: sentOk ? 'sent' : 'failed',
-            email_error: errMsg,
+            email_error: sanitizedError,
           },
           sentOk ? 201 : 502,
           origin,
@@ -371,6 +417,199 @@ export default {
           email_error: emailResult.errorSummary,
         },
         emailResult.status === 'sent' ? 201 : 502,
+        origin,
+      )
+    }
+
+    // FOUNDER-ONLY: Rotate unrecoverable token & resend existing PENDING invitation
+    // Preserves the exact reserved Member ID (never allocates a new ID, never creates duplicates).
+    if (request.method === 'POST' && path === '/api/admin/resend-invitation') {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SITE_URL'])
+      if (missing.length) {
+        return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
+      }
+
+      if (env.EMAIL_PROVIDER === 'resend' && isGmailSender(env.RESEND_FROM_EMAIL)) {
+        return json(
+          { error: 'Refusing to send via Resend using a gmail.com sender address. Use EMAIL_PROVIDER=supabase or a verified custom domain.' },
+          400,
+          origin,
+        )
+      }
+
+      const provider = resolveEmailProvider(env)
+      const founder = await requireFounder(request, env, origin)
+      if (founder instanceof Response) return founder
+
+      const body = (await request.json()) as { invitation_id?: string; member_id?: string }
+      const invitationId = String(body.invitation_id ?? '').trim()
+      const requestedMemberId = String(body.member_id ?? '').trim()
+      if (!invitationId && !requestedMemberId) {
+        return json({ error: 'Provide invitation_id or member_id.' }, 400, origin)
+      }
+
+      const filter = invitationId
+        ? `id=eq.${encodeURIComponent(invitationId)}`
+        : `member_id=eq.${encodeURIComponent(requestedMemberId)}`
+      const findRes = await sbRest(env, `/rest/v1/member_invitations?${filter}&select=*&limit=1`)
+      if (!findRes.ok) return json({ error: 'Failed to look up existing invitation.' }, 500, origin)
+      const rows = (await findRes.json()) as Array<Record<string, unknown>>
+      const inv = rows[0]
+      if (!inv) return json({ error: 'Invitation not found.' }, 404, origin)
+
+      const state = String(inv.state ?? '')
+      if (state === 'activated') {
+        return json({ error: 'This invitation has already been activated.' }, 409, origin)
+      }
+      if (state === 'revoked') {
+        return json({ error: 'This invitation is revoked and cannot be resent.' }, 409, origin)
+      }
+
+      const memberId = String(inv.member_id)
+      const email = String(inv.email).trim().toLowerCase()
+      const fullName = String(inv.full_name)
+
+      // Rotate raw invitation token safely (old hashed token is invalidated in place).
+      const newInviteToken = randomHex(24)
+      const newInviteTokenHash = await sha256Hex(newInviteToken)
+      const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+      const newOtpCode = provider === 'resend' ? generateSixDigitOtp() : null
+      const newOtpHash = newOtpCode ? await sha256Hex(`${email}:${newOtpCode}`) : null
+      const newOtpExpiresAt = newOtpCode ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null
+
+      const patchRes = await sbRest(env, `/rest/v1/member_invitations?id=eq.${encodeURIComponent(String(inv.id))}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          invite_token_hash: newInviteTokenHash,
+          otp_hash: newOtpHash,
+          otp_expires_at: newOtpExpiresAt,
+          otp_attempts: 0,
+          state: 'pending',
+          expires_at: newExpiresAt,
+        }),
+      })
+      if (!patchRes.ok) {
+        return json({ error: 'Failed to rotate invitation token on existing record.' }, 500, origin)
+      }
+
+      const inviteUrl = `${env.SITE_URL.replace(/\/$/, '')}/invite?token=${encodeURIComponent(newInviteToken)}&email=${encodeURIComponent(email)}&provider=${provider}`
+
+      if (provider === 'supabase') {
+        console.log(
+          JSON.stringify({
+            event: 'invite_resend_supabase_request',
+            member_id: memberId,
+            recipient: maskEmail(email),
+            provider: 'supabase',
+          }),
+        )
+
+        const sbInviteRes = await fetch(
+          `${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/invite?redirect_to=${encodeURIComponent(inviteUrl)}`,
+          {
+            method: 'POST',
+            headers: {
+              apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+              Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              email,
+              data: { full_name: fullName, member_id: memberId, invitation_flow: true, retry: true },
+            }),
+          },
+        )
+        const rawText = await sbInviteRes.text()
+        let sbPayload: { msg?: string; message?: string; error_code?: string; id?: string } = {}
+        try {
+          sbPayload = rawText ? (JSON.parse(rawText) as typeof sbPayload) : {}
+        } catch {
+          sbPayload = {}
+        }
+        const sentOk = sbInviteRes.ok
+        const sanitizedError = sentOk
+          ? null
+          : [
+              sbPayload.error_code ? `[${sbPayload.error_code}]` : null,
+              sbPayload.msg ?? sbPayload.message ?? `Supabase Auth HTTP ${sbInviteRes.status}`,
+            ]
+              .filter(Boolean)
+              .join(' ')
+
+        console.log(
+          JSON.stringify({
+            event: 'invite_resend_supabase_response',
+            member_id: memberId,
+            recipient: maskEmail(email),
+            status: sbInviteRes.status,
+            ok: sentOk,
+            error_code: sbPayload.error_code ?? null,
+            error_message: sanitizedError,
+            user_created_id_present: Boolean(sbPayload.id),
+          }),
+        )
+
+        const logRes = await sbRest(env, '/rest/v1/email_delivery_logs', {
+          method: 'POST',
+          body: JSON.stringify({
+            recipient_masked: maskEmail(email),
+            template: 'supabase_auth_invite_retry',
+            subject: 'SALTICOR — Invitation Retry (Supabase Auth)',
+            provider_message_id: sbPayload.id ?? null,
+            status: sentOk ? 'sent' : 'failed',
+            error_summary: sanitizedError,
+            triggered_by: founder.uid,
+          }),
+        })
+        if (!logRes.ok) {
+          console.error(
+            JSON.stringify({
+              event: 'email_delivery_log_write_failed',
+              member_id: memberId,
+              status: logRes.status,
+            }),
+          )
+        }
+
+        return json(
+          {
+            ok: sentOk,
+            member_id: memberId,
+            email_provider: 'supabase',
+            email_http_status: sbInviteRes.status,
+            email_status: sentOk ? 'sent' : 'failed',
+            email_error: sanitizedError,
+          },
+          sentOk ? 200 : 502,
+          origin,
+        )
+      }
+
+      const mail = otpVerificationEmail({
+        fullName,
+        memberId,
+        otpCode: newOtpCode!,
+        inviteUrl,
+        expiresMinutes: 15,
+        siteUrl: env.SITE_URL,
+      })
+      const emailResult = await sendResendEmail(env, {
+        to: email,
+        subject: mail.subject,
+        html: mail.html,
+        template: 'otp_invitation_retry',
+        triggeredBy: founder.uid,
+      })
+
+      return json(
+        {
+          ok: emailResult.status === 'sent',
+          member_id: memberId,
+          email_provider: 'resend',
+          email_status: emailResult.status,
+          email_error: emailResult.errorSummary,
+        },
+        emailResult.status === 'sent' ? 200 : 502,
         origin,
       )
     }
