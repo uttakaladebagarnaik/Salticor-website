@@ -230,6 +230,10 @@ export function MemberPortal() {
                   <b>{member?.department ?? '—'}</b>
                 </p>
                 <p>
+                  <span>Institution</span>
+                  <b>{member?.institution ?? '—'}</b>
+                </p>
+                <p>
                   <span>Status</span>
                   <b>{member?.status?.toUpperCase() ?? '—'}</b>
                 </p>
