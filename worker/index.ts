@@ -68,28 +68,36 @@ async function sbRest(env: Env, path: string, init: RequestInit = {}) {
   })
 }
 
-async function requireFounder(request: Request, env: Env): Promise<{ uid: string; email: string } | Response> {
+async function requireFounder(
+  request: Request,
+  env: Env,
+  origin: string | null,
+): Promise<{ uid: string; email: string } | Response> {
   const authHeader = request.headers.get('Authorization')
-  if (!authHeader?.startsWith('Bearer ')) return json({ error: 'Authentication required' }, 401)
+  if (!authHeader?.startsWith('Bearer ')) return json({ error: 'Authentication required' }, 401, origin)
   const jwt = authHeader.slice(7)
 
   const userRes = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/user`, {
     headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${jwt}` },
   })
-  if (!userRes.ok) return json({ error: 'Invalid session' }, 401)
+  if (!userRes.ok) return json({ error: 'Invalid session' }, 401, origin)
   const user = (await userRes.json()) as { id?: string; email?: string }
-  if (!user.id || !user.email) return json({ error: 'Invalid user record' }, 401)
+  if (!user.id || !user.email) return json({ error: 'Invalid user record' }, 401, origin)
 
   if (env.FOUNDER_ALLOWED_EMAIL && user.email.toLowerCase() !== env.FOUNDER_ALLOWED_EMAIL.toLowerCase()) {
-    return json({ error: 'Founder authorization required' }, 403)
+    return json({ error: 'Founder authorization required' }, 403, origin)
   }
 
   const profRes = await sbRest(env, `/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role`)
-  if (!profRes.ok) return json({ error: 'Role check failed' }, 500)
+  if (!profRes.ok) return json({ error: 'Role check failed' }, 500, origin)
   const profRows = (await profRes.json()) as Array<{ role?: string }>
-  if (profRows[0]?.role !== 'admin') return json({ error: 'Founder administrator role required' }, 403)
+  if (profRows[0]?.role !== 'admin') return json({ error: 'Founder administrator role required' }, 403, origin)
 
   return { uid: user.id, email: user.email }
+}
+
+function missingEnvKeys(env: Env, keys: Array<keyof Env>): string[] {
+  return keys.filter(k => !env[k] || !String(env[k]).trim())
 }
 
 async function sendResendEmail(
@@ -149,8 +157,30 @@ export default {
     const url = new URL(request.url)
     const path = url.pathname
 
+    // PUBLIC: Safe health & configuration readiness check (never reveals secret values)
+    if (request.method === 'GET' && path === '/api/health') {
+      return json(
+        {
+          ok: true,
+          service: 'salticor-api',
+          configured: {
+            SUPABASE_URL: Boolean(env.SUPABASE_URL),
+            SUPABASE_SERVICE_ROLE_KEY: Boolean(env.SUPABASE_SERVICE_ROLE_KEY),
+            RESEND_API_KEY: Boolean(env.RESEND_API_KEY),
+            RESEND_FROM_EMAIL: Boolean(env.RESEND_FROM_EMAIL),
+            SITE_URL: Boolean(env.SITE_URL),
+            FOUNDER_ALLOWED_EMAIL: Boolean(env.FOUNDER_ALLOWED_EMAIL),
+          },
+        },
+        200,
+        origin,
+      )
+    }
+
     // PUBLIC: Verify opaque QR token (returns ONLY limited public profile; logs minimal record)
     if (request.method === 'GET' && path.startsWith('/api/verify/')) {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'])
+      if (missing.length) return json({ valid: false, status: 'INVALID', error: `Missing Worker secrets: ${missing.join(', ')}` }, 503, origin)
       const rawToken = decodeURIComponent(path.slice('/api/verify/'.length)).trim()
       if (!rawToken || rawToken.length < 16) return json({ valid: false, status: 'INVALID' }, 404, origin)
 
@@ -184,7 +214,18 @@ export default {
 
     // FOUNDER-ONLY: Create member invitation & generate permanent Member ID + OTP
     if (request.method === 'POST' && path === '/api/admin/invite-member') {
-      const founder = await requireFounder(request, env)
+      const missing = missingEnvKeys(env, [
+        'SUPABASE_URL',
+        'SUPABASE_SERVICE_ROLE_KEY',
+        'RESEND_API_KEY',
+        'RESEND_FROM_EMAIL',
+        'SITE_URL',
+      ])
+      if (missing.length) {
+        return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
+      }
+
+      const founder = await requireFounder(request, env, origin)
       if (founder instanceof Response) return founder
 
       const body = (await request.json()) as Record<string, unknown>
@@ -224,7 +265,15 @@ export default {
           invited_by: founder.uid,
         }),
       })
-      if (!insRes.ok) return json({ error: 'Duplicate email or invalid invitation details.' }, 409, origin)
+      if (!insRes.ok) {
+        const errText = await insRes.text()
+        const isConflict = insRes.status === 409 || /duplicate|unique/i.test(errText)
+        return json(
+          { error: isConflict ? 'An active invitation already exists for this email address.' : 'Failed to create invitation record in Supabase.' },
+          isConflict ? 409 : 500,
+          origin,
+        )
+      }
 
       const inviteUrl = `${env.SITE_URL.replace(/\/$/, '')}/invite?token=${encodeURIComponent(inviteToken)}&email=${encodeURIComponent(email)}`
       const mail = otpVerificationEmail({
@@ -243,7 +292,16 @@ export default {
         triggeredBy: founder.uid,
       })
 
-      return json({ ok: true, member_id: memberId, email_status: emailResult.status }, 201, origin)
+      return json(
+        {
+          ok: emailResult.status === 'sent',
+          member_id: memberId,
+          email_status: emailResult.status,
+          email_error: emailResult.errorSummary,
+        },
+        emailResult.status === 'sent' ? 201 : 502,
+        origin,
+      )
     }
 
     // INVITED MEMBER: Verify email OTP (rate-limited, expiring, bound to exact email)
@@ -341,7 +399,7 @@ export default {
 
     // FOUNDER-ONLY: Rotate QR token & send welcome/status email
     if (request.method === 'POST' && path === '/api/admin/rotate-qr') {
-      const founder = await requireFounder(request, env)
+      const founder = await requireFounder(request, env, origin)
       if (founder instanceof Response) return founder
 
       const body = (await request.json()) as { member_uuid?: string }
@@ -376,7 +434,7 @@ export default {
 
     // FOUNDER-ONLY: Send / resend Welcome Email
     if (request.method === 'POST' && path === '/api/admin/resend-welcome') {
-      const founder = await requireFounder(request, env)
+      const founder = await requireFounder(request, env, origin)
       if (founder instanceof Response) return founder
 
       const body = (await request.json()) as { email?: string; full_name?: string; member_id?: string; designation?: string; department?: string; verify_url?: string }
@@ -404,7 +462,7 @@ export default {
 
     // FOUNDER-ONLY: Send status update email (Suspended / Revoked / Active)
     if (request.method === 'POST' && path === '/api/admin/status-email') {
-      const founder = await requireFounder(request, env)
+      const founder = await requireFounder(request, env, origin)
       if (founder instanceof Response) return founder
 
       const body = (await request.json()) as { email?: string; full_name?: string; member_id?: string; status?: 'ACTIVE' | 'SUSPENDED' | 'REVOKED'; reason?: string }

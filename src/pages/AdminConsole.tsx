@@ -158,10 +158,22 @@ export function AdminConsole() {
           prefix: f.get('prefix') === 'FND' ? 'FND' : 'MBR',
         }),
       })
-      const payload = (await res.json()) as { error?: string; member_id?: string; email_status?: string }
-      if (!res.ok) setMessage(payload.error ?? 'Invitation failed.')
-      else {
-        setMessage(`Invited! Permanent ID ${payload.member_id} reserved. Email status: ${payload.email_status}.`)
+      const payload = (await res.json()) as {
+        ok?: boolean
+        error?: string
+        member_id?: string
+        email_status?: string
+        email_error?: string | null
+      }
+      if (!res.ok || payload.email_status === 'failed') {
+        const detail = payload.email_error ?? payload.error ?? 'Invitation email delivery failed.'
+        setMessage(
+          payload.member_id
+            ? `ID ${payload.member_id} reserved, but OTP email FAILED: ${detail}`
+            : detail,
+        )
+      } else {
+        setMessage(`Invited! Permanent ID ${payload.member_id} reserved and OTP email sent.`)
         form.reset()
         await loadAll()
       }
