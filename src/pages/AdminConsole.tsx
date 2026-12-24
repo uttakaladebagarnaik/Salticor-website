@@ -243,6 +243,40 @@ export function AdminConsole() {
     }
   }
 
+  async function reconcileInvitation(memberId: string) {
+    if (!apiBase || !supabase) {
+      setMessage('Configure VITE_API_URL and Supabase to reconcile invitations.')
+      return
+    }
+    if (busy) return
+    setBusy(true)
+    setMessage('')
+    try {
+      const { data: sess } = await supabase.auth.getSession()
+      const jwt = sess.session?.access_token
+      if (!jwt) {
+        setMessage('Session expired. Please sign in again.')
+        return
+      }
+      const res = await fetch(`${apiBase}/api/admin/reconcile-invitation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+        body: JSON.stringify({ member_id: memberId }),
+      })
+      const payload = (await res.json()) as { error?: string; detail?: string; member_id?: string; status?: string }
+      if (!res.ok) {
+        setMessage(`Reconcile failed for ${memberId}: ${payload.detail ?? payload.error ?? 'Unknown error'}`)
+      } else {
+        setMessage(`Reconciled ${payload.member_id}! Pending member record linked (status: ${payload.status}). Activate when ready.`)
+        await loadAll()
+      }
+    } catch {
+      setMessage('Could not reach Worker API.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function rotateQr(memberUuid: string) {
     if (!apiBase || !supabase) {
       setMessage('Configure VITE_API_URL to rotate hashed QR tokens via the Cloudflare Worker.')
@@ -443,14 +477,24 @@ export function AdminConsole() {
                         </small>
                       </div>
                       {canResend && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          className="button button-small button-blue"
-                          onClick={() => void resendInvitation(String(inv.id), String(inv.member_id))}
-                        >
-                          {busy ? 'Sending…' : 'Resend Invite'}
-                        </button>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="button button-small button-outline"
+                            onClick={() => void reconcileInvitation(String(inv.member_id))}
+                          >
+                            {busy ? 'Working…' : 'Reconcile Confirmed User'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="button button-small button-blue"
+                            onClick={() => void resendInvitation(String(inv.id), String(inv.member_id))}
+                          >
+                            {busy ? 'Sending…' : 'Resend Invite'}
+                          </button>
+                        </div>
                       )}
                     </div>
                   )

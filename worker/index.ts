@@ -650,7 +650,10 @@ export default {
       )
     }
 
-    // INVITED MEMBER (SUPABASE AUTH FLOW): Finalize verified invitation into PENDING_APPROVAL member
+    // INVITED MEMBER (SUPABASE AUTH FLOW): Finalize verified invitation into PENDING_APPROVAL member.
+    // Supports secure recovery when an already-confirmed Auth user arrives without the raw token
+    // (or after a retry rotated the token hash) by verifying BOTH the live Supabase JWT
+    // (email_confirmed_at required) AND server-stamped user_metadata.member_id matching the pending invitation.
     if (request.method === 'POST' && path === '/api/auth/complete-supabase-invite') {
       const authHeader = request.headers.get('Authorization')
       if (!authHeader?.startsWith('Bearer ')) return json({ error: 'Authenticated Supabase session required.' }, 401, origin)
@@ -660,59 +663,203 @@ export default {
         headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${jwt}` },
       })
       if (!userRes.ok) return json({ error: 'Invalid Supabase session.' }, 401, origin)
-      const sbUser = (await userRes.json()) as { id?: string; email?: string; email_confirmed_at?: string | null }
+      const sbUser = (await userRes.json()) as {
+        id?: string
+        email?: string
+        email_confirmed_at?: string | null
+        user_metadata?: Record<string, unknown>
+      }
       if (!sbUser.id || !sbUser.email || !sbUser.email_confirmed_at) {
         return json({ error: 'Email ownership has not been verified yet.' }, 403, origin)
       }
 
-      const body = (await request.json()) as { token?: string }
+      const body = (await request.json().catch(() => ({}))) as { token?: string }
       const token = String(body.token ?? '').trim()
-      if (!token) return json({ error: 'Invitation token is required.' }, 400, origin)
-
-      const tokenHash = await sha256Hex(token)
       const email = sbUser.email.toLowerCase()
-      const invRes = await sbRest(
-        env,
-        `/rest/v1/member_invitations?invite_token_hash=eq.${encodeURIComponent(tokenHash)}&email=eq.${encodeURIComponent(email)}&select=*`,
-      )
-      const rows = (await invRes.json()) as Array<Record<string, unknown>>
-      const inv = rows[0]
-      if (!inv) return json({ error: 'No matching invitation found for this verified email.' }, 404, origin)
-      if (inv.state === 'activated') return json({ ok: true, status: 'PENDING_APPROVAL', member_id: inv.member_id }, 200, origin)
-      if (new Date(String(inv.expires_at)).getTime() < Date.now()) {
-        return json({ error: 'This invitation has expired.' }, 410, origin)
+      const metaMemberId = typeof sbUser.user_metadata?.member_id === 'string' ? sbUser.user_metadata.member_id.trim() : ''
+
+      let inv: Record<string, unknown> | undefined
+      let matchedBy: 'token_hash' | 'verified_metadata' = 'token_hash'
+
+      if (token) {
+        const tokenHash = await sha256Hex(token)
+        const invRes = await sbRest(
+          env,
+          `/rest/v1/member_invitations?invite_token_hash=eq.${encodeURIComponent(tokenHash)}&email=eq.${encodeURIComponent(email)}&select=*&limit=1`,
+        )
+        const rows = (await invRes.json()) as Array<Record<string, unknown>>
+        inv = rows[0]
       }
 
-      const memberIns = await sbRest(env, '/rest/v1/members', {
-        method: 'POST',
-        body: JSON.stringify({
-          user_id: sbUser.id,
-          member_id: inv.member_id,
-          full_name: inv.full_name,
-          email: inv.email,
-          designation: inv.designation,
-          department: inv.department,
-          institution: inv.institution,
-          bio: inv.bio,
-          skills: inv.skills,
-          avatar_url: inv.photo_url,
-          status: 'pending',
-          is_public: false,
-        }),
-      })
-      if (!memberIns.ok) {
-        const errText = await memberIns.text()
-        if (!/duplicate|unique/i.test(errText)) {
-          return json({ error: 'Failed to create pending member record.' }, 500, origin)
+      // Secure fallback for existing confirmed Auth users whose original raw token was lost/rotated
+      if (!inv && metaMemberId) {
+        matchedBy = 'verified_metadata'
+        const metaRes = await sbRest(
+          env,
+          `/rest/v1/member_invitations?member_id=eq.${encodeURIComponent(metaMemberId)}&email=eq.${encodeURIComponent(email)}&select=*&limit=1`,
+        )
+        const metaRows = (await metaRes.json()) as Array<Record<string, unknown>>
+        inv = metaRows[0]
+      }
+
+      if (!inv) {
+        return json({ error: 'No matching invitation found for this verified email and member ID.' }, 404, origin)
+      }
+      if (String(inv.state) === 'revoked') {
+        return json({ error: 'This invitation has been revoked.' }, 409, origin)
+      }
+      if (new Date(String(inv.expires_at)).getTime() < Date.now() && String(inv.state) !== 'activated') {
+        return json({ error: 'This invitation has expired. Ask the Founder to extend or reconcile it.' }, 410, origin)
+      }
+
+      const memberId = String(inv.member_id)
+
+      // Check if public.members already exists for this member_id or user_id (idempotent, no duplicates)
+      const existingMemberRes = await sbRest(
+        env,
+        `/rest/v1/members?member_id=eq.${encodeURIComponent(memberId)}&select=id,member_id,status&limit=1`,
+      )
+      const existingMembers = (await existingMemberRes.json().catch(() => [])) as Array<{ id: string; member_id: string; status: string }>
+
+      if (!existingMembers.length) {
+        const memberIns = await sbRest(env, '/rest/v1/members', {
+          method: 'POST',
+          body: JSON.stringify({
+            user_id: sbUser.id,
+            member_id: memberId,
+            full_name: inv.full_name,
+            email: inv.email,
+            designation: inv.designation,
+            department: inv.department,
+            institution: inv.institution,
+            bio: inv.bio,
+            skills: inv.skills,
+            avatar_url: inv.photo_url,
+            status: 'pending',
+            is_public: false,
+          }),
+        })
+        if (!memberIns.ok) {
+          const errText = await memberIns.text()
+          console.error(
+            JSON.stringify({
+              event: 'complete_invite_member_insert_failed',
+              member_id: memberId,
+              matched_by: matchedBy,
+              status: memberIns.status,
+              detail: errText.slice(0, 240),
+            }),
+          )
+          if (!/duplicate|unique/i.test(errText)) {
+            return json(
+              {
+                error: 'Failed to create pending member record in database.',
+                detail: errText.slice(0, 200),
+              },
+              500,
+              origin,
+            )
+          }
         }
       }
 
-      await sbRest(env, `/rest/v1/member_invitations?id=eq.${inv.id}`, {
+      await sbRest(env, `/rest/v1/member_invitations?id=eq.${encodeURIComponent(String(inv.id))}`, {
         method: 'PATCH',
         body: JSON.stringify({ state: 'activated', email_verified_at: sbUser.email_confirmed_at }),
       })
 
-      return json({ ok: true, status: 'PENDING_APPROVAL', member_id: inv.member_id }, 200, origin)
+      console.log(
+        JSON.stringify({
+          event: 'complete_supabase_invite_ok',
+          member_id: memberId,
+          matched_by: matchedBy,
+          status: 'PENDING_APPROVAL',
+        }),
+      )
+
+      return json({ ok: true, status: 'PENDING_APPROVAL', member_id: memberId, matched_by: matchedBy }, 200, origin)
+    }
+
+    // FOUNDER-ONLY: Reconcile an existing PENDING invitation when the Auth user is ALREADY confirmed
+    // (e.g. email_exists on retry). Preserves Member ID, never recreates Auth user, never activates member.
+    if (request.method === 'POST' && path === '/api/admin/reconcile-invitation') {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'])
+      if (missing.length) {
+        return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
+      }
+      const founder = await requireFounder(request, env, origin)
+      if (founder instanceof Response) return founder
+
+      const body = (await request.json().catch(() => ({}))) as { member_id?: string }
+      const requestedMemberId = String(body.member_id ?? '').trim()
+      if (!requestedMemberId) return json({ error: 'member_id is required.' }, 400, origin)
+
+      const invRes = await sbRest(
+        env,
+        `/rest/v1/member_invitations?member_id=eq.${encodeURIComponent(requestedMemberId)}&select=*&limit=1`,
+      )
+      const invRows = (await invRes.json().catch(() => [])) as Array<Record<string, unknown>>
+      const inv = invRows[0]
+      if (!inv) return json({ error: 'Invitation not found.' }, 404, origin)
+      if (String(inv.state) === 'revoked') return json({ error: 'Revoked invitation cannot be reconciled.' }, 409, origin)
+
+      const email = String(inv.email).trim().toLowerCase()
+      const usersRes = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/admin/users?per_page=200`, {
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        },
+      })
+      if (!usersRes.ok) return json({ error: 'Failed to inspect Supabase Auth users.' }, 502, origin)
+      const usersPayload = (await usersRes.json()) as { users?: Array<{ id: string; email?: string; email_confirmed_at?: string | null; user_metadata?: Record<string, unknown> }> }
+      const matchedUser = (usersPayload.users ?? []).find(u => u.email?.toLowerCase() === email)
+      if (!matchedUser) return json({ error: 'No Supabase Auth user found for this invited email.' }, 404, origin)
+      if (!matchedUser.email_confirmed_at) return json({ error: 'Auth user exists, but email is not confirmed yet.' }, 409, origin)
+
+      const existingMemberRes = await sbRest(
+        env,
+        `/rest/v1/members?member_id=eq.${encodeURIComponent(requestedMemberId)}&select=id,member_id,status&limit=1`,
+      )
+      const existingMembers = (await existingMemberRes.json().catch(() => [])) as Array<{ id: string; member_id: string; status: string }>
+      if (!existingMembers.length) {
+        const memberIns = await sbRest(env, '/rest/v1/members', {
+          method: 'POST',
+          body: JSON.stringify({
+            user_id: matchedUser.id,
+            member_id: requestedMemberId,
+            full_name: inv.full_name,
+            email: inv.email,
+            designation: inv.designation,
+            department: inv.department,
+            institution: inv.institution,
+            bio: inv.bio,
+            skills: inv.skills,
+            avatar_url: inv.photo_url,
+            status: 'pending',
+            is_public: false,
+          }),
+        })
+        if (!memberIns.ok) {
+          const errText = await memberIns.text()
+          return json({ error: 'Failed to insert pending member row.', detail: errText.slice(0, 220) }, 500, origin)
+        }
+      }
+
+      await sbRest(env, `/rest/v1/member_invitations?id=eq.${encodeURIComponent(String(inv.id))}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ state: 'activated', email_verified_at: matchedUser.email_confirmed_at }),
+      })
+
+      return json(
+        {
+          ok: true,
+          member_id: requestedMemberId,
+          status: 'PENDING_APPROVAL',
+          reconciled: true,
+        },
+        200,
+        origin,
+      )
     }
 
     // INVITED MEMBER: Verify email OTP (rate-limited, expiring, bound to exact email)
