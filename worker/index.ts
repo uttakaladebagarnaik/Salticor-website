@@ -14,6 +14,36 @@ export interface Env {
   FOUNDER_ALLOWED_EMAIL?: string
 }
 
+const DEFAULT_PRODUCTION_SITE_URL = 'https://salticor-website.uttakaladeba-codes.workers.dev'
+
+function resolveSiteUrl(env: Env): string {
+  const raw = String(env.SITE_URL ?? '').trim().replace(/\/+$/, '')
+  if (!raw) return DEFAULT_PRODUCTION_SITE_URL
+  try {
+    const parsed = new URL(raw)
+    // Never allow Supabase's default localhost:3000 to leak into production invites.
+    if (parsed.hostname === 'localhost' && parsed.port === '3000') {
+      return DEFAULT_PRODUCTION_SITE_URL
+    }
+    return parsed.origin
+  } catch {
+    return DEFAULT_PRODUCTION_SITE_URL
+  }
+}
+
+function buildInviteRedirectUrl(
+  env: Env,
+  inviteToken: string,
+  email: string,
+  provider: 'supabase' | 'resend',
+): string {
+  const url = new URL('/invite', resolveSiteUrl(env))
+  url.searchParams.set('token', inviteToken)
+  url.searchParams.set('email', email)
+  url.searchParams.set('provider', provider)
+  return url.toString()
+}
+
 function isGmailSender(from: string | undefined): boolean {
   if (!from) return false
   return /@gmail\.com\b/i.test(from)
@@ -298,7 +328,8 @@ export default {
         )
       }
 
-      const inviteUrl = `${env.SITE_URL.replace(/\/$/, '')}/invite?token=${encodeURIComponent(inviteToken)}&email=${encodeURIComponent(email)}&provider=${provider}`
+      const siteUrl = resolveSiteUrl(env)
+      const inviteUrl = buildInviteRedirectUrl(env, inviteToken, email, provider)
 
       if (provider === 'supabase') {
         console.log(
@@ -307,6 +338,8 @@ export default {
             member_id: memberId,
             recipient: maskEmail(email),
             provider: 'supabase',
+            redirect_origin: siteUrl,
+            redirect_path: '/invite',
             has_redirect_to: Boolean(inviteUrl),
           }),
         )
@@ -492,7 +525,8 @@ export default {
         return json({ error: 'Failed to rotate invitation token on existing record.' }, 500, origin)
       }
 
-      const inviteUrl = `${env.SITE_URL.replace(/\/$/, '')}/invite?token=${encodeURIComponent(newInviteToken)}&email=${encodeURIComponent(email)}&provider=${provider}`
+      const siteUrl = resolveSiteUrl(env)
+      const inviteUrl = buildInviteRedirectUrl(env, newInviteToken, email, provider)
 
       if (provider === 'supabase') {
         console.log(
@@ -501,6 +535,8 @@ export default {
             member_id: memberId,
             recipient: maskEmail(email),
             provider: 'supabase',
+            redirect_origin: siteUrl,
+            redirect_path: '/invite',
           }),
         )
 

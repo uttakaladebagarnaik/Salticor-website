@@ -19,21 +19,31 @@ export function InviteAcceptPage() {
   const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 
   // If the invited member clicked the Supabase Auth invite link directly,
-  // detect the verified session and advance straight to password setup.
+  // detect the verified session (initial load or hash/PKCE callback) and advance
+  // straight to password setup while keeping token/email query params intact.
   useEffect(() => {
     if (provider !== 'supabase' || !supabase) return
+    const paramEmail = params.get('email') ?? ''
+
+    const applySession = (sessUser: { email?: string; email_confirmed_at?: string | null; user_metadata?: Record<string, unknown> } | null | undefined) => {
+      if (!sessUser?.email || !sessUser.email_confirmed_at) return
+      if (paramEmail && sessUser.email.toLowerCase() !== paramEmail.toLowerCase()) return
+      setEmail(sessUser.email)
+      const metaId = sessUser.user_metadata?.member_id
+      if (typeof metaId === 'string') setMemberId(metaId)
+      setStep('password')
+    }
+
     supabase.auth.getSession().then(({ data }) => {
-      const sessUser = data.session?.user
-      if (sessUser?.email && sessUser.email_confirmed_at) {
-        if (!email || sessUser.email.toLowerCase() === email.toLowerCase()) {
-          setEmail(sessUser.email)
-          const metaId = (sessUser.user_metadata as Record<string, unknown> | undefined)?.member_id
-          if (typeof metaId === 'string') setMemberId(metaId)
-          setStep('password')
-        }
-      }
+      applySession(data.session?.user)
     })
-  }, [provider])
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      applySession(session?.user)
+    })
+
+    return () => listener.subscription.unsubscribe()
+  }, [provider, params])
 
   async function verifyOtp(e: FormEvent) {
     e.preventDefault()
