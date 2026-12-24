@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AlertTriangle, ArrowRight, ArrowUpRight, Check, LockKeyhole, ShieldAlert, ShieldCheck, Users, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ArrowUpRight, Check, LockKeyhole, Search, ShieldAlert, ShieldCheck, Users, X } from 'lucide-react'
 import { SpiderMark } from '../brand'
-import { configured, supabase } from '../supabase'
+import { supabase } from '../supabase'
 
 type PublicVerificationProfile = {
   member_id: string
@@ -14,15 +14,18 @@ type PublicVerificationProfile = {
   issued_at?: string | null
 }
 
+type VerifyStatus = 'ACTIVE' | 'PENDING' | 'SUSPENDED' | 'REVOKED' | 'NOT_FOUND'
+
 type VerifyState =
   | { phase: 'idle' }
   | { phase: 'scanning' }
-  | { phase: 'result'; status: 'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'PENDING_APPROVAL' | 'INVALID'; profile: PublicVerificationProfile | null }
+  | { phase: 'result'; status: VerifyStatus; profile: PublicVerificationProfile | null; error?: string }
 
 export function VerifyPage() {
   const { token = '' } = useParams()
   const navigate = useNavigate()
   const reduced = useReducedMotion()
+  const [inputValue, setInputValue] = useState('')
   const [state, setState] = useState<VerifyState>(token ? { phase: 'scanning' } : { phase: 'idle' })
 
   useEffect(() => {
@@ -33,42 +36,69 @@ export function VerifyPage() {
     let active = true
     setState({ phase: 'scanning' })
 
-    const minDelay = new Promise(resolve => window.setTimeout(resolve, reduced ? 0 : 1250))
+    const minDelay = new Promise(resolve => window.setTimeout(resolve, reduced ? 0 : 1000))
+    const trimmed = token.trim()
+    const isMemberId = /^SLC-[A-Z0-9-]+$/i.test(trimmed)
 
     const runLookup = async (): Promise<VerifyState> => {
-      const apiBase = import.meta.env.VITE_API_URL as string | undefined
+      const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
+
+      // Primary path: Cloudflare Worker backend API (supports both Manual Member ID & QR Token)
       if (apiBase) {
         try {
-          const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/verify/${encodeURIComponent(token)}`)
-          if (res.ok) {
-            const payload = (await res.json()) as {
-              status?: string
-              profile?: PublicVerificationProfile
-            }
-            const normalized = (['ACTIVE', 'SUSPENDED', 'REVOKED', 'PENDING_APPROVAL'].includes(String(payload.status))
-              ? payload.status
-              : 'INVALID') as 'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'PENDING_APPROVAL' | 'INVALID'
-            return { phase: 'result', status: normalized, profile: payload.profile ?? null }
+          const endpoint = isMemberId
+            ? `${apiBase}/api/verify-id/${encodeURIComponent(trimmed.toUpperCase())}`
+            : `${apiBase}/api/verify/${encodeURIComponent(trimmed)}`
+          const res = await fetch(endpoint)
+          const payload = (await res.json().catch(() => ({}))) as {
+            status?: string
+            error?: string
+            profile?: PublicVerificationProfile | null
           }
-          return { phase: 'result', status: 'INVALID', profile: null }
+          if (!res.ok) {
+            return {
+              phase: 'result',
+              status: 'NOT_FOUND',
+              profile: null,
+              error: res.status >= 500 || res.status === 429 ? payload.error : undefined,
+            }
+          }
+          const raw = String(payload.status ?? '').toUpperCase()
+          const status: VerifyStatus =
+            raw === 'ACTIVE'
+              ? 'ACTIVE'
+              : raw === 'SUSPENDED'
+                ? 'SUSPENDED'
+                : raw === 'REVOKED'
+                  ? 'REVOKED'
+                  : raw === 'PENDING' || raw === 'PENDING_APPROVAL'
+                    ? 'PENDING'
+                    : 'NOT_FOUND'
+          return { phase: 'result', status, profile: payload.profile ?? null }
         } catch {
-          return { phase: 'result', status: 'INVALID', profile: null }
+          return {
+            phase: 'result',
+            status: 'NOT_FOUND',
+            profile: null,
+            error: 'Network error while contacting the verification service.',
+          }
         }
       }
 
-      if (supabase) {
-        const { data } = await supabase.rpc('verify_member', { p_token: token })
+      // Direct Supabase fallback for QR token verification only
+      if (supabase && !isMemberId) {
+        const { data } = await supabase.rpc('verify_member', { p_token: trimmed })
         const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null
-        if (!row) return { phase: 'result', status: 'INVALID', profile: null }
+        if (!row) return { phase: 'result', status: 'NOT_FOUND', profile: null }
         const rawStatus = String(row.status ?? '').toUpperCase()
-        const status =
+        const status: VerifyStatus =
           rawStatus === 'ACTIVE'
             ? 'ACTIVE'
             : rawStatus === 'SUSPENDED'
               ? 'SUSPENDED'
               : rawStatus === 'REVOKED'
                 ? 'REVOKED'
-                : 'PENDING_APPROVAL'
+                : 'PENDING'
         return {
           phase: 'result',
           status,
@@ -83,7 +113,7 @@ export function VerifyPage() {
         }
       }
 
-      return { phase: 'result', status: 'INVALID', profile: null }
+      return { phase: 'result', status: 'NOT_FOUND', profile: null, error: 'Verification API (VITE_API_URL) is not configured.' }
     }
 
     Promise.all([runLookup(), minDelay]).then(([res]) => {
@@ -96,11 +126,11 @@ export function VerifyPage() {
   }, [token, reduced])
 
   const statusMeta = {
-    ACTIVE: { label: 'VERIFIED ACTIVE', tone: 'valid', icon: ShieldCheck, desc: 'This credential belongs to an active SALTICOR member.' },
-    SUSPENDED: { label: 'MEMBERSHIP SUSPENDED', tone: 'warn', icon: AlertTriangle, desc: 'This credential is currently suspended and not valid for active access.' },
-    REVOKED: { label: 'MEMBERSHIP REVOKED', tone: 'invalid', icon: ShieldAlert, desc: 'This credential has been permanently revoked by SALTICOR leadership.' },
-    PENDING_APPROVAL: { label: 'PENDING APPROVAL', tone: 'warn', icon: LockKeyhole, desc: 'This membership has not been activated yet.' },
-    INVALID: { label: 'INVALID VERIFICATION', tone: 'invalid', icon: X, desc: 'This token could not be matched to any valid SALTICOR record.' },
+    ACTIVE: { label: 'ACTIVE', tone: 'valid', icon: ShieldCheck, desc: 'Verified genuine SALTICOR member approved by the Founder.' },
+    PENDING: { label: 'PENDING APPROVAL', tone: 'warn', icon: LockKeyhole, desc: 'This account exists but membership is awaiting Founder approval.' },
+    SUSPENDED: { label: 'SUSPENDED', tone: 'warn', icon: AlertTriangle, desc: 'This membership is temporarily suspended and is not active.' },
+    REVOKED: { label: 'REVOKED', tone: 'invalid', icon: ShieldAlert, desc: 'This membership has been revoked by SALTICOR leadership.' },
+    NOT_FOUND: { label: 'NOT FOUND', tone: 'invalid', icon: X, desc: 'No valid SALTICOR membership record matched this ID or QR token.' },
   } as const
 
   return (
@@ -115,33 +145,33 @@ export function VerifyPage() {
                 </div>
                 <div className="eyebrow" style={{ justifyContent: 'center', marginTop: 18 }}>
                   <span className="eyebrow-dot" />
-                  SALTICOR · IDENTITY VERIFICATION
+                  SALTICOR · REAL-TIME ID VERIFICATION
                 </div>
                 <h1>Verify a member.</h1>
-                <p>Scan a member’s official QR code or enter the opaque verification token printed on their SALTICOR ID.</p>
+                <p>Enter a permanent Member ID (e.g. SLC-MBR-0006) or scan a member’s official QR code to verify real-time status.</p>
               </div>
               <form
                 className="verify-form"
                 onSubmit={e => {
                   e.preventDefault()
-                  const data = new FormData(e.currentTarget)
-                  const value = String(data.get('token') || '').trim()
+                  const value = inputValue.trim()
                   if (value) navigate(`/verify/${encodeURIComponent(value)}`)
                 }}
               >
                 <label className="form-field">
-                  <span>Verification token</span>
-                  <input name="token" required placeholder="Enter secure QR token" autoComplete="off" />
+                  <span>Member ID or QR token</span>
+                  <input
+                    value={inputValue}
+                    onChange={e => setInputValue(e.target.value)}
+                    required
+                    placeholder="SLC-MBR-0006"
+                    autoComplete="off"
+                  />
                 </label>
-                <button className="button button-red">
-                  Verify <ArrowRight size={15} />
+                <button type="submit" className="button button-red">
+                  <Search size={15} /> Verify
                 </button>
               </form>
-              {!configured && (
-                <div className="verification-note">
-                  <LockKeyhole size={14} /> Configure Supabase or the Cloudflare Worker API (`VITE_API_URL`) to verify live credentials.
-                </div>
-              )}
             </motion.div>
           )}
 
@@ -163,8 +193,8 @@ export function VerifyPage() {
                   <SpiderMark />
                 </div>
               </div>
-              <div className="scanner-status-text">AUTHENTICATING CREDENTIAL</div>
-              <div className="scanner-sub-text">VALIDATING TOKEN AGAINST SALTICOR REGISTRY…</div>
+              <div className="scanner-status-text">VERIFYING CREDENTIAL</div>
+              <div className="scanner-sub-text">CHECKING LIVE SALTICOR REGISTRY…</div>
             </motion.div>
           )}
 
@@ -187,17 +217,15 @@ export function VerifyPage() {
                     VERIFICATION RESULT
                   </div>
                   <h1>{meta.label}</h1>
-                  <p>{meta.desc}</p>
+                  <p>{state.error ?? meta.desc}</p>
                 </div>
 
                 <div className={`verification-card verification-${meta.tone}`}>
                   <div className="verification-status">
-                    <span>
-                      {state.status === 'ACTIVE' ? <Check size={18} /> : <Icon size={18} />}
-                    </span>
+                    <span>{state.status === 'ACTIVE' ? <Check size={18} /> : <Icon size={18} />}</span>
                     <div>
                       <b>{meta.label}</b>
-                      <small>Limited public profile · Private data never exposed</small>
+                      <small>Approved public info only · Private data never exposed</small>
                     </div>
                   </div>
 
@@ -224,10 +252,6 @@ export function VerifyPage() {
                           </p>
                         )}
                         <p>
-                          <span>Issued</span>
-                          <b>{state.profile.issued_at || '—'}</b>
-                        </p>
-                        <p>
                           <span>Status</span>
                           <b>{state.status}</b>
                         </p>
@@ -235,14 +259,14 @@ export function VerifyPage() {
                     </>
                   ) : (
                     <p style={{ fontSize: 13, color: '#a5b2c4', lineHeight: 1.7, margin: '16px 0 0' }}>
-                      No matching active record exists for this token. Private member details are never exposed.
+                      No matching active record exists. Private member details are never exposed.
                     </p>
                   )}
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 18 }}>
                   <Link to="/verify" className="text-link">
-                    Scan another ID <ArrowRight size={14} />
+                    Check another ID <ArrowRight size={14} />
                   </Link>
                   <Link to="/" className="text-link">
                     SALTICOR Home <ArrowUpRight size={14} />

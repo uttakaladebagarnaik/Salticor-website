@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowRight,
@@ -33,6 +33,8 @@ import { VerifyPage } from './pages/VerifyPage'
 import { InviteAcceptPage } from './pages/InviteAcceptPage'
 import { MemberPortal } from './pages/MemberPortal'
 import { AdminConsole } from './pages/AdminConsole'
+import { LoginPage } from './pages/LoginPage'
+import { ResetPasswordPage } from './pages/ResetPasswordPage'
 
 const navItems = [
   ['Home', '/'],
@@ -301,7 +303,6 @@ function MemberCard({ member, isLead = false }: { member: PublicMember; isLead?:
       <Link to={`/members/${member.id}`} className="member-card-link" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
         <div className="member-portrait-wrap">
           <img src={member.photo} alt={member.name} loading="lazy" />
-          <span className="member-portrait-badge">{member.id}</span>
           {isLead && <span className="member-portrait-lead">FOUNDER</span>}
         </div>
         <div className="member-card-body">
@@ -319,36 +320,47 @@ function MemberCard({ member, isLead = false }: { member: PublicMember; isLead?:
 }
 
 function usePublicDirectory() {
-  const [extraMembers, setExtraMembers] = useState<PublicMember[]>([])
+  const [dbMembers, setDbMembers] = useState<PublicMember[]>([])
   useEffect(() => {
     if (!supabase) return
     let active = true
     supabase
       .from('public_member_directory')
-      .select('member_id,full_name,designation,bio,skills,institution,avatar_url')
+      .select('member_id,full_name,designation,department,bio,skills,institution,avatar_url')
+      .order('joined_at', { ascending: true })
       .then(({ data }) => {
         if (!active || !data) return
-        const known = new Set(foundingMembers.map(m => m.id))
         const mapped: PublicMember[] = (data as Array<Record<string, unknown>>)
-          .filter(row => typeof row.member_id === 'string' && !known.has(row.member_id))
-          .map(row => ({
-            id: String(row.member_id),
-            name: String(row.full_name ?? 'SALTICOR Member'),
-            designation: String(row.designation ?? 'Member'),
-            photo: typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : '/assets/visuals/emblem-hex.jpg',
-            tagline: 'Connected to the SALTICOR web.',
-            bio: String(row.bio ?? 'Verified active member of SALTICOR — The Cyber Spider.'),
-            interests: Array.isArray(row.skills) ? (row.skills as string[]) : [],
-            vision: 'Contributing to learning, collaboration and real-world engineering with SALTICOR.',
-            institution: typeof row.institution === 'string' ? row.institution : undefined,
-          }))
-        setExtraMembers(mapped)
+          .filter(row => typeof row.member_id === 'string')
+          .map(row => {
+            const id = String(row.member_id)
+            const fallback = foundingMembers.find(f => f.id === id)
+            return {
+              id,
+              name: String(row.full_name ?? fallback?.name ?? 'SALTICOR Member'),
+              designation: String(row.designation ?? fallback?.designation ?? 'Member'),
+              photo: typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : fallback?.photo ?? '/assets/visuals/emblem-hex.jpg',
+              tagline: typeof row.department === 'string' && row.department ? row.department : fallback?.tagline ?? 'Connected to the SALTICOR web.',
+              bio: String(row.bio ?? fallback?.bio ?? 'Verified active member of SALTICOR.'),
+              interests: Array.isArray(row.skills) && row.skills.length ? (row.skills as string[]) : fallback?.interests ?? [],
+              vision: fallback?.vision ?? 'Contributing to learning, collaboration and real-world engineering with SALTICOR.',
+              institution: typeof row.institution === 'string' ? row.institution : fallback?.institution,
+              year: fallback?.year,
+              philosophy: fallback?.philosophy,
+            }
+          })
+        setDbMembers(mapped)
       })
-    return () => {
-      active = false
-    }
+    return () => { active = false }
   }, [])
-  return useMemo(() => [...foundingMembers, ...extraMembers], [extraMembers])
+  return useMemo(() => {
+    if (!dbMembers.length) return foundingMembers
+    const byId = new Map(dbMembers.map(m => [m.id, m]))
+    const merged: PublicMember[] = []
+    for (const f of foundingMembers) { merged.push(byId.get(f.id) ?? f); byId.delete(f.id) }
+    for (const extra of byId.values()) merged.push(extra)
+    return merged
+  }, [dbMembers])
 }
 
 function Home() {
@@ -1482,100 +1494,6 @@ function Contact() {
   )
 }
 
-function Login() {
-  const { user, role } = useAuth()
-  const navigate = useNavigate()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    if (!supabase) {
-      setError('Authentication is not configured yet. Add your Supabase project URL and public anon key.')
-      return
-    }
-    setBusy(true)
-    const { error: authError } = await supabase.auth.signInWithPassword({ email, password })
-    setBusy(false)
-    if (authError) setError(authError.message)
-    else navigate('/dashboard')
-  }
-
-  if (user) {
-    return (
-      <div className="content-page wrap">
-        <PageTitle
-          eyebrow="Member access"
-          title={
-            <>
-              You’re signed
-              <br />
-              <span>in already.</span>
-            </>
-          }
-          copy="Open your dashboard or continue managing SALTICOR."
-        />
-        <ButtonLink to={role === 'admin' ? '/admin' : '/dashboard'} kind="red">
-          Open {role === 'admin' ? 'Admin Console' : 'Dashboard'} <ArrowRight size={15} />
-        </ButtonLink>
-      </div>
-    )
-  }
-
-  return (
-    <div className="content-page wrap login-page">
-      <div className="login-card">
-        <div className="login-icon">
-          <LockKeyhole size={20} />
-        </div>
-        <Eyebrow slash={false}>Authorized access</Eyebrow>
-        <h1>
-          Welcome
-          <br />
-          <span>back.</span>
-        </h1>
-        <p>Sign in with the credentials issued by a SALTICOR administrator.</p>
-        <form onSubmit={submit}>
-          <label className="form-field">
-            <span>Email</span>
-            <input
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              type="email"
-              required
-              autoComplete="username"
-              placeholder="you@example.com"
-            />
-          </label>
-          <label className="form-field">
-            <span>Password</span>
-            <input
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              type="password"
-              required
-              autoComplete="current-password"
-              placeholder="Your password"
-            />
-          </label>
-          {error && (
-            <div className="form-error" role="alert">
-              {error}
-            </div>
-          )}
-          <button className="button button-red submit-button" disabled={busy}>
-            {busy ? 'Signing in…' : 'Sign In Securely'} <ArrowRight size={15} />
-          </button>
-        </form>
-        <div className="login-help">
-          No public signup. Member and administrator accounts are provisioned exclusively by authorized leadership.
-        </div>
-      </div>
-    </div>
-  )
-}
 
 function DashboardGate({ admin = false }: { admin?: boolean }) {
   const { user, role, loading } = useAuth()
@@ -1668,7 +1586,9 @@ export default function App() {
         <Route path="/verify" element={<VerifyPage />} />
         <Route path="/verify/:token" element={<VerifyPage />} />
         <Route path="/contact" element={<Contact />} />
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/forgot-password" element={<LoginPage />} />
         <Route path="/admin" element={<DashboardGate admin />} />
         <Route path="/portal" element={<DashboardGate />} />
         <Route path="/dashboard" element={<DashboardGate />} />

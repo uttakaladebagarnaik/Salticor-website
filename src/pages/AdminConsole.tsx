@@ -445,6 +445,13 @@ export function AdminConsole() {
                       <option value="suspended">Suspended</option>
                       <option value="revoked">Revoked</option>
                     </select>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => m.id && void setMemberStatus(m.id, m.status === 'active' ? 'pending' : 'active')}
+                    >
+                      {m.status === 'active' ? 'Unpublish' : 'Approve & Publish'}
+                    </button>
                     <button type="button" className="text-button" onClick={() => { setSelectedCardId(m.member_id); setSection('id-studio') }}>
                       ID Card
                     </button>

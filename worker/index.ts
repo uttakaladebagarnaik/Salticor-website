@@ -44,6 +44,26 @@ function buildInviteRedirectUrl(
   return url.toString()
 }
 
+// Lightweight per-isolate rate limiter (mitigates brute-force login & recovery abuse).
+const rateLimitBuckets = new Map<string, number[]>()
+
+function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now()
+  const recent = (rateLimitBuckets.get(key) ?? []).filter(ts => now - ts < windowMs)
+  if (recent.length >= maxRequests) {
+    rateLimitBuckets.set(key, recent)
+    return false
+  }
+  recent.push(now)
+  rateLimitBuckets.set(key, recent)
+  return true
+}
+
+function getClientKey(request: Request, identifier: string): string {
+  const ip = request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? 'unknown'
+  return `${ip}:${identifier.toLowerCase()}`
+}
+
 function isGmailSender(from: string | undefined): boolean {
   if (!from) return false
   return /@gmail\.com\b/i.test(from)
@@ -255,6 +275,85 @@ export default {
             department: profile.department,
             avatar_url: profile.avatar_url,
             issued_at: profile.issued_at,
+          },
+        },
+        200,
+        origin,
+      )
+    }
+
+    // PUBLIC: Real-time Manual Member ID Verification (rate-limited, strictly limited public fields).
+    // Returns ACTIVE, PENDING, SUSPENDED, REVOKED or NOT_FOUND. Never exposes email or Auth UUID.
+    if (request.method === 'GET' && path.startsWith('/api/verify-id/')) {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'])
+      if (missing.length) {
+        return json({ valid: false, status: 'NOT_FOUND', error: `Missing Worker secrets: ${missing.join(', ')}` }, 503, origin)
+      }
+
+      const rawId = decodeURIComponent(path.slice('/api/verify-id/'.length)).trim().toUpperCase()
+      if (!rawId || rawId.length < 6 || rawId.length > 24 || !/^SLC-[A-Z0-9-]+$/.test(rawId)) {
+        return json({ valid: false, status: 'NOT_FOUND', profile: null }, 404, origin)
+      }
+
+      if (!checkRateLimit(`verify-id:${getClientKey(request, rawId)}`, 20, 60 * 1000)) {
+        return json({ valid: false, status: 'NOT_FOUND', error: 'Too many verification checks. Wait a moment.' }, 429, origin)
+      }
+
+      const memberRes = await sbRest(
+        env,
+        `/rest/v1/members?member_id=eq.${encodeURIComponent(rawId)}&select=member_id,full_name,designation,department,avatar_url,joined_at,status,is_public&limit=1`,
+      )
+      if (!memberRes.ok) {
+        return json({ valid: false, status: 'NOT_FOUND', error: 'Verification registry unavailable.' }, 502, origin)
+      }
+      const rows = (await memberRes.json()) as Array<{
+        member_id: string
+        full_name: string
+        designation: string
+        department: string | null
+        avatar_url: string | null
+        joined_at: string | null
+        status: string
+        is_public: boolean
+      }>
+      const row = rows[0]
+      if (!row) {
+        await sbRest(env, '/rest/v1/verification_logs', {
+          method: 'POST',
+          body: JSON.stringify({ member_id: null, result: 'INVALID' }),
+        }).catch(() => null)
+        return json({ valid: false, status: 'NOT_FOUND', profile: null }, 404, origin)
+      }
+
+      const rawStatus = String(row.status ?? '').toLowerCase()
+      const normalizedStatus =
+        rawStatus === 'active' && row.is_public
+          ? 'ACTIVE'
+          : rawStatus === 'suspended'
+            ? 'SUSPENDED'
+            : rawStatus === 'revoked'
+              ? 'REVOKED'
+              : 'PENDING'
+
+      await sbRest(env, '/rest/v1/verification_logs', {
+        method: 'POST',
+        body: JSON.stringify({
+          member_id: row.member_id,
+          result: normalizedStatus === 'PENDING' ? 'PENDING_APPROVAL' : normalizedStatus,
+        }),
+      }).catch(() => null)
+
+      return json(
+        {
+          valid: normalizedStatus === 'ACTIVE',
+          status: normalizedStatus,
+          profile: {
+            member_id: row.member_id,
+            full_name: row.full_name,
+            designation: row.designation,
+            department: row.department,
+            avatar_url: row.avatar_url,
+            issued_at: row.joined_at,
           },
         },
         200,
@@ -953,6 +1052,136 @@ export default {
       })
 
       return json({ ok: true, status: 'PENDING_APPROVAL' }, 200, origin)
+    }
+
+    // PUBLIC: Universal Member ID (or email) login backed by Supabase Auth.
+    // Resolves Member ID -> verified email strictly server-side; never exposes emails on failure.
+    if (request.method === 'POST' && path === '/api/auth/member-login') {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'])
+      if (missing.length) {
+        return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
+      }
+
+      const body = (await request.json().catch(() => ({}))) as { identifier?: string; password?: string }
+      const rawIdentifier = String(body.identifier ?? '').trim()
+      const password = String(body.password ?? '')
+      if (!rawIdentifier || !password) {
+        return json({ error: 'Member ID (or email) and password are required.' }, 400, origin)
+      }
+
+      if (!checkRateLimit(`login:${getClientKey(request, rawIdentifier)}`, 10, 5 * 60 * 1000)) {
+        return json({ error: 'Too many login attempts. Please wait a few minutes and try again.' }, 429, origin)
+      }
+
+      let emailToAuth: string | null = null
+      if (rawIdentifier.includes('@')) {
+        emailToAuth = rawIdentifier.toLowerCase()
+      } else {
+        const normalizedId = rawIdentifier.toUpperCase()
+        const memberRes = await sbRest(
+          env,
+          `/rest/v1/members?member_id=eq.${encodeURIComponent(normalizedId)}&select=email,user_id,status&limit=1`,
+        )
+        if (memberRes.ok) {
+          const rows = (await memberRes.json()) as Array<{ email?: string | null; user_id?: string | null; status?: string }>
+          const m = rows[0]
+          if (m?.email && m.user_id) {
+            emailToAuth = m.email.trim().toLowerCase()
+          }
+        }
+      }
+
+      // Generic error prevents Member ID / email enumeration.
+      if (!emailToAuth) {
+        return json({ error: 'Invalid Member ID or password.' }, 401, origin)
+      }
+
+      const tokenRes = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email: emailToAuth, password }),
+      })
+
+      if (!tokenRes.ok) {
+        return json({ error: 'Invalid Member ID or password.' }, 401, origin)
+      }
+
+      const session = (await tokenRes.json()) as {
+        access_token?: string
+        refresh_token?: string
+        user?: { id: string; email?: string }
+      }
+      if (!session.access_token || !session.refresh_token) {
+        return json({ error: 'Could not establish a valid session.' }, 502, origin)
+      }
+
+      return json(
+        {
+          ok: true,
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+        },
+        200,
+        origin,
+      )
+    }
+
+    // PUBLIC: Rate-limited Password Recovery (accepts Member ID or email; never leaks existence).
+    if (request.method === 'POST' && path === '/api/auth/forgot-password') {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SITE_URL'])
+      if (missing.length) {
+        return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
+      }
+
+      const body = (await request.json().catch(() => ({}))) as { identifier?: string }
+      const rawIdentifier = String(body.identifier ?? '').trim()
+      if (!rawIdentifier) return json({ error: 'Enter your Member ID or email address.' }, 400, origin)
+
+      if (!checkRateLimit(`recover:${getClientKey(request, rawIdentifier)}`, 5, 15 * 60 * 1000)) {
+        return json({ error: 'Too many recovery requests. Please wait before trying again.' }, 429, origin)
+      }
+
+      let emailToRecover: string | null = null
+      if (rawIdentifier.includes('@')) {
+        emailToRecover = rawIdentifier.toLowerCase()
+      } else {
+        const normalizedId = rawIdentifier.toUpperCase()
+        const memberRes = await sbRest(
+          env,
+          `/rest/v1/members?member_id=eq.${encodeURIComponent(normalizedId)}&select=email,user_id&limit=1`,
+        )
+        if (memberRes.ok) {
+          const rows = (await memberRes.json()) as Array<{ email?: string | null; user_id?: string | null }>
+          if (rows[0]?.email && rows[0]?.user_id) {
+            emailToRecover = rows[0].email.trim().toLowerCase()
+          }
+        }
+      }
+
+      if (emailToRecover) {
+        const redirectUrl = new URL('/reset-password', resolveSiteUrl(env)).toString()
+        await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/recover?redirect_to=${encodeURIComponent(redirectUrl)}`, {
+          method: 'POST',
+          headers: {
+            apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ email: emailToRecover }),
+        }).catch(() => null)
+      }
+
+      // Always return the same generic response to prevent account enumeration.
+      return json(
+        {
+          ok: true,
+          message: 'If an account matches that Member ID or email, a password recovery link has been sent.',
+        },
+        200,
+        origin,
+      )
     }
 
     // FOUNDER-ONLY: Rotate QR token & send welcome/status email
