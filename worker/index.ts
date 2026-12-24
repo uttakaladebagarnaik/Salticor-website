@@ -268,6 +268,8 @@ export default {
         {
           valid: profile.lifecycle_status === 'ACTIVE',
           status: profile.lifecycle_status,
+          verified_at: new Date().toISOString(),
+          organization: 'SALTICOR — The Cyber Spider',
           profile: {
             member_id: profile.member_id,
             full_name: profile.full_name,
@@ -301,7 +303,7 @@ export default {
 
       const memberRes = await sbRest(
         env,
-        `/rest/v1/members?member_id=eq.${encodeURIComponent(rawId)}&select=member_id,full_name,designation,department,avatar_url,joined_at,status,is_public&limit=1`,
+        `/rest/v1/members?member_id=eq.${encodeURIComponent(rawId)}&select=member_id,full_name,designation,department,institution,avatar_url,joined_at,status,is_public&limit=1`,
       )
       if (!memberRes.ok) {
         return json({ valid: false, status: 'NOT_FOUND', error: 'Verification registry unavailable.' }, 502, origin)
@@ -311,6 +313,7 @@ export default {
         full_name: string
         designation: string
         department: string | null
+        institution: string | null
         avatar_url: string | null
         joined_at: string | null
         status: string
@@ -347,11 +350,14 @@ export default {
         {
           valid: normalizedStatus === 'ACTIVE',
           status: normalizedStatus,
+          verified_at: new Date().toISOString(),
+          organization: 'SALTICOR — The Cyber Spider',
           profile: {
             member_id: row.member_id,
             full_name: row.full_name,
             designation: row.designation,
             department: row.department,
+            institution: row.institution,
             avatar_url: row.avatar_url,
             issued_at: row.joined_at,
           },

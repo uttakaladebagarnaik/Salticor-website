@@ -8,26 +8,127 @@ export type IdCardSubject = {
   full_name: string
   designation: string
   department?: string | null
+  institution?: string | null
   avatar_url?: string | null
   issue_date?: string | null
   verify_url: string
   status?: string
 }
 
-// CR80 physical dimensions: 85.6 mm x 54.0 mm at 300 DPI = 1011 x 638 px
+// Standard CR80 PVC landscape dimensions: 85.6 mm x 54.0 mm at 300 DPI
 const CR80_W_MM = 85.6
 const CR80_H_MM = 54.0
 const CARD_W = 1011
 const CARD_H = 638
+const OFFICIAL_SITE = 'https://salticor-website.uttakaladeba-codes.workers.dev'
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+// Load image via fetch -> Blob URL so Canvas stays untainted for PDF/PNG exports
+// even when photos come from Supabase Storage public buckets.
+async function loadSafeImage(src: string): Promise<HTMLImageElement | null> {
+  if (!src) return null
+  let objectUrl: string | null = null
+  try {
+    const res = await fetch(src, { mode: 'cors' })
+    if (res.ok) {
+      const blob = await res.blob()
+      objectUrl = URL.createObjectURL(blob)
+      const img = await new Promise<HTMLImageElement | null>(resolve => {
+        const el = new Image()
+        el.onload = () => resolve(el)
+        el.onerror = () => resolve(null)
+        el.src = objectUrl!
+      })
+      if (img) return img
+    }
+  } catch {
+    // Fallback to direct Image element for same-origin/relative assets
+  } finally {
+    if (objectUrl) {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl!), 3000)
+    }
+  }
   return new Promise(resolve => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
-    img.src = src
+    const el = new Image()
+    el.crossOrigin = 'anonymous'
+    el.onload = () => resolve(el)
+    el.onerror = () => resolve(null)
+    el.src = src
   })
+}
+
+function drawSpiderEmblem(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale: number) {
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.scale(scale, scale)
+  ctx.strokeStyle = '#eef3fa'
+  ctx.lineWidth = 3.2
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  // Legs
+  const legs: Array<Array<[number, number]>> = [
+    [[-10, -8], [-24, -22], [-36, -24], [-44, -12]],
+    [[-11, -2], [-28, -10], [-40, -2], [-36, 12]],
+    [[-10, 4], [-26, 8], [-35, 22], [-27, 34]],
+    [[-8, 10], [-20, 22], [-24, 36]],
+    [[10, -8], [24, -22], [36, -24], [44, -12]],
+    [[11, -2], [28, -10], [40, -2], [36, 12]],
+    [[10, 4], [26, 8], [35, 22], [27, 34]],
+    [[8, 10], [20, 22], [24, 36]],
+  ]
+  for (const pts of legs) {
+    ctx.beginPath()
+    ctx.moveTo(pts[0][0], pts[0][1])
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1])
+    ctx.stroke()
+  }
+  // Carapace
+  ctx.fillStyle = '#0d1422'
+  ctx.beginPath()
+  ctx.moveTo(0, -20)
+  ctx.lineTo(-10, -10)
+  ctx.lineTo(-12, 4)
+  ctx.lineTo(0, 16)
+  ctx.lineTo(12, 4)
+  ctx.lineTo(10, -10)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  // Abdomen
+  ctx.beginPath()
+  ctx.moveTo(0, 12)
+  ctx.lineTo(-11, 20)
+  ctx.lineTo(-8, 32)
+  ctx.lineTo(0, 38)
+  ctx.lineTo(8, 32)
+  ctx.lineTo(11, 20)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  // Cyber red core chevron & eyes
+  ctx.strokeStyle = '#ff1f38'
+  ctx.lineWidth = 2.6
+  ctx.beginPath()
+  ctx.moveTo(-6, -1)
+  ctx.lineTo(0, 4)
+  ctx.lineTo(6, -1)
+  ctx.stroke()
+  ctx.fillStyle = '#ff1f38'
+  ctx.beginPath()
+  ctx.arc(-4, -8, 2.2, 0, Math.PI * 2)
+  ctx.arc(4, -8, 2.2, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
+function drawCornerBrackets(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, size: number, color: string) {
+  ctx.strokeStyle = color
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(x, y + size); ctx.lineTo(x, y); ctx.lineTo(x + size, y)
+  ctx.moveTo(x + w - size, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + size)
+  ctx.moveTo(x, y + h - size); ctx.lineTo(x, y + h); ctx.lineTo(x + size, y + h)
+  ctx.moveTo(x + w - size, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - size)
+  ctx.stroke()
 }
 
 async function drawCardFront(canvas: HTMLCanvasElement, member: IdCardSubject) {
@@ -36,162 +137,181 @@ async function drawCardFront(canvas: HTMLCanvasElement, member: IdCardSubject) {
   canvas.width = CARD_W
   canvas.height = CARD_H
 
-  // Background gradient
+  // Obsidian midnight cyber gradient
   const bg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H)
-  bg.addColorStop(0, '#04070e')
-  bg.addColorStop(0.58, '#0a1222')
-  bg.addColorStop(1, '#180710')
+  bg.addColorStop(0, '#04060b')
+  bg.addColorStop(0.5, '#081020')
+  bg.addColorStop(1, '#120610')
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, CARD_W, CARD_H)
 
-  // Subtle tech grid
-  ctx.strokeStyle = 'rgba(27,126,255,0.08)'
+  // Soft holographic ambient lighting
+  const blueGlow = ctx.createRadialGradient(840, 120, 20, 840, 120, 340)
+  blueGlow.addColorStop(0, 'rgba(27,126,255,0.22)')
+  blueGlow.addColorStop(1, 'transparent')
+  ctx.fillStyle = blueGlow
+  ctx.fillRect(0, 0, CARD_W, CARD_H)
+
+  const redGlow = ctx.createRadialGradient(140, 560, 20, 140, 560, 320)
+  redGlow.addColorStop(0, 'rgba(255,31,56,0.18)')
+  redGlow.addColorStop(1, 'transparent')
+  ctx.fillStyle = redGlow
+  ctx.fillRect(0, 0, CARD_W, CARD_H)
+
+  // Subtle circuit grid
+  ctx.strokeStyle = 'rgba(130,170,220,0.06)'
   ctx.lineWidth = 1
-  for (let x = 0; x < CARD_W; x += 44) {
-    ctx.beginPath()
-    ctx.moveTo(x, 0)
-    ctx.lineTo(x, CARD_H)
-    ctx.stroke()
+  for (let x = 0; x < CARD_W; x += 48) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CARD_H); ctx.stroke()
   }
-  for (let y = 0; y < CARD_H; y += 44) {
-    ctx.beginPath()
-    ctx.moveTo(0, y)
-    ctx.lineTo(CARD_W, y)
-    ctx.stroke()
+  for (let y = 0; y < CARD_H; y += 48) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CARD_W, y); ctx.stroke()
   }
 
-  // Top & bottom accent bars
-  const topBar = ctx.createLinearGradient(0, 0, CARD_W, 0)
-  topBar.addColorStop(0, '#ff1f38')
-  topBar.addColorStop(0.55, '#1b7eff')
-  topBar.addColorStop(1, '#ff1f38')
-  ctx.fillStyle = topBar
-  ctx.fillRect(0, 0, CARD_W, 10)
-  ctx.fillRect(0, CARD_H - 8, CARD_W, 8)
+  // Dual cyber trim lines
+  const topTrim = ctx.createLinearGradient(0, 0, CARD_W, 0)
+  topTrim.addColorStop(0, '#ff1f38')
+  topTrim.addColorStop(0.5, '#1b7eff')
+  topTrim.addColorStop(1, '#ff1f38')
+  ctx.fillStyle = topTrim
+  ctx.fillRect(0, 0, CARD_W, 9)
+  ctx.fillRect(0, CARD_H - 7, CARD_W, 7)
 
-  // Safe inner border
-  ctx.strokeStyle = 'rgba(255,31,56,0.34)'
-  ctx.lineWidth = 2
-  ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
+  // Metallic silver inner frame & corner brackets
+  ctx.strokeStyle = 'rgba(200,214,232,0.24)'
+  ctx.lineWidth = 1.5
+  ctx.strokeRect(26, 26, CARD_W - 52, CARD_H - 52)
+  drawCornerBrackets(ctx, 26, 26, CARD_W - 52, CARD_H - 52, 22, '#ff1f38')
 
-  // Brand lockup
+  // Header: Spider emblem + SALTICOR + THE CYBER SPIDER
+  drawSpiderEmblem(ctx, 84, 82, 0.72)
   ctx.fillStyle = '#f4f7fc'
-  ctx.font = '800 42px sans-serif'
-  ctx.fillText('SALTI', 56, 86)
+  ctx.font = '800 38px sans-serif'
+  ctx.fillText('SALTI', 130, 86)
   ctx.fillStyle = '#ff1f38'
-  ctx.fillText('COR', 176, 86)
+  ctx.fillText('COR', 240, 86)
+  ctx.fillStyle = '#99abc4'
+  ctx.font = '600 12px monospace'
+  ctx.fillText('THE CYBER SPIDER  ·  OFFICIAL IDENTITY CARD', 130, 108)
 
-  ctx.fillStyle = '#97a7bf'
-  ctx.font = '600 13px monospace'
-  ctx.fillText('THE CYBER SPIDER  ·  OFFICIAL MEMBER ID', 56, 112)
-
-  // Status pill
-  const active = (member.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE'
-  ctx.fillStyle = active ? 'rgba(60,216,159,0.16)' : 'rgba(255,31,56,0.18)'
-  ctx.strokeStyle = active ? '#3cd89f' : '#ff1f38'
-  ctx.lineWidth = 2
-  ctx.fillRect(CARD_W - 210, 52, 154, 40)
-  ctx.strokeRect(CARD_W - 210, 52, 154, 40)
-  ctx.fillStyle = active ? '#79ebc0' : '#ff7b8a'
-  ctx.font = '700 15px monospace'
+  // Status badge (top right)
+  const st = (member.status ?? 'PENDING').toUpperCase()
+  const isActive = st === 'ACTIVE'
+  ctx.fillStyle = isActive ? 'rgba(60,216,159,0.14)' : 'rgba(255,31,56,0.15)'
+  ctx.strokeStyle = isActive ? '#3cd89f' : '#ff475c'
+  ctx.lineWidth = 1.8
+  ctx.fillRect(CARD_W - 210, 54, 152, 38)
+  ctx.strokeRect(CARD_W - 210, 54, 152, 38)
+  ctx.fillStyle = isActive ? '#7ff0c6' : '#ff8c99'
+  ctx.font = '700 13px monospace'
   ctx.textAlign = 'center'
-  ctx.fillText(active ? '● ACTIVE' : (member.status ?? 'PENDING').toUpperCase(), CARD_W - 133, 78)
+  ctx.fillText(isActive ? '● ACTIVE' : st, CARD_W - 134, 78)
   ctx.textAlign = 'left'
 
-  // Member photo (cover-cropped, never distorted)
+  // Member photo frame (aspect-preserving cover crop, never distorted)
   const px = 56
-  const py = 156
-  const pw = 236
-  const ph = 290
-  ctx.fillStyle = '#0f182a'
+  const py = 160
+  const pw = 240
+  const ph = 300
+  ctx.fillStyle = '#0c1526'
   ctx.fillRect(px, py, pw, ph)
-  if (member.avatar_url) {
-    const img = await loadImage(member.avatar_url)
-    if (img) {
-      const imgRatio = img.width / img.height
-      const boxRatio = pw / ph
-      let sx = 0
-      let sy = 0
-      let sw = img.width
-      let sh = img.height
-      if (imgRatio > boxRatio) {
-        sw = img.height * boxRatio
-        sx = (img.width - sw) / 2
-      } else {
-        sh = img.width / boxRatio
-        sy = Math.max(0, (img.height - sh) * 0.2)
-      }
-      ctx.drawImage(img, sx, sy, sw, sh, px, py, pw, ph)
+  const photo = member.avatar_url ? await loadSafeImage(member.avatar_url) : null
+  if (photo) {
+    const imgRatio = photo.naturalWidth / Math.max(1, photo.naturalHeight)
+    const boxRatio = pw / ph
+    let sx = 0
+    let sy = 0
+    let sw = photo.naturalWidth
+    let sh = photo.naturalHeight
+    if (imgRatio > boxRatio) {
+      sw = photo.naturalHeight * boxRatio
+      sx = (photo.naturalWidth - sw) / 2
+    } else {
+      sh = photo.naturalWidth / boxRatio
+      sy = Math.max(0, (photo.naturalHeight - sh) * 0.18)
     }
+    ctx.drawImage(photo, sx, sy, sw, sh, px, py, pw, ph)
   } else {
-    ctx.fillStyle = '#6f819c'
-    ctx.font = '700 44px monospace'
+    ctx.fillStyle = '#5f728f'
+    ctx.font = '700 54px monospace'
     ctx.textAlign = 'center'
-    ctx.fillText(member.full_name.slice(0, 2).toUpperCase(), px + pw / 2, py + ph / 2 + 14)
+    const initials = member.full_name
+      .split(' ')
+      .map(p => p[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase()
+    ctx.fillText(initials, px + pw / 2, py + ph / 2 + 18)
     ctx.textAlign = 'left'
   }
-  ctx.strokeStyle = '#ff1f38'
-  ctx.lineWidth = 3
+  ctx.strokeStyle = 'rgba(200,214,232,0.5)'
+  ctx.lineWidth = 2
   ctx.strokeRect(px, py, pw, ph)
+  drawCornerBrackets(ctx, px - 5, py - 5, pw + 10, ph + 10, 16, '#1b7eff')
 
-  // Member identity text
-  const tx = 328
+  // Member details column
+  const tx = 332
   ctx.fillStyle = '#5ea5ff'
-  ctx.font = '600 15px monospace'
-  ctx.fillText('MEMBER NAME', tx, 186)
-
+  ctx.font = '600 13px monospace'
+  ctx.fillText('MEMBER NAME', tx, 192)
   ctx.fillStyle = '#ffffff'
-  ctx.font = '800 38px sans-serif'
-  const displayName = member.full_name.length > 22 ? `${member.full_name.slice(0, 21)}…` : member.full_name
-  ctx.fillText(displayName, tx, 232)
+  ctx.font = '800 36px sans-serif'
+  const cleanName = member.full_name.length > 22 ? `${member.full_name.slice(0, 21)}…` : member.full_name
+  ctx.fillText(cleanName, tx, 236)
 
   ctx.fillStyle = '#ff5a6d'
-  ctx.font = '600 22px sans-serif'
-  ctx.fillText(member.designation, tx, 272)
+  ctx.font = '700 20px sans-serif'
+  ctx.fillText(member.designation, tx, 274)
 
-  // Metadata rows
-  ctx.fillStyle = '#8b9cb5'
-  ctx.font = '600 13px monospace'
-  ctx.fillText('MEMBER ID', tx, 330)
-  ctx.fillText('DEPARTMENT', tx, 392)
-  ctx.fillText('ISSUE DATE', tx, 454)
+  // Hairline divider
+  ctx.strokeStyle = 'rgba(168,187,214,0.22)'
+  ctx.lineWidth = 1
+  ctx.beginPath(); ctx.moveTo(tx, 300); ctx.lineTo(CARD_W - 270, 300); ctx.stroke()
+
+  ctx.fillStyle = '#8294ae'
+  ctx.font = '600 12px monospace'
+  ctx.fillText('PERMANENT MEMBER ID', tx, 336)
+  ctx.fillText('DEPARTMENT', tx, 404)
 
   ctx.fillStyle = '#eef3fa'
-  ctx.font = '700 22px monospace'
-  ctx.fillText(member.member_id, tx, 358)
+  ctx.font = '700 23px monospace'
+  ctx.fillText(member.member_id, tx, 366)
   ctx.font = '600 18px sans-serif'
-  ctx.fillText((member.department || 'Technology').slice(0, 28), tx, 420)
-  ctx.font = '600 18px monospace'
-  ctx.fillText(member.issue_date || new Date().toISOString().slice(0, 10), tx, 482)
+  ctx.fillText((member.department || 'Technology').slice(0, 28), tx, 434)
 
-  // Real scannable QR code on the right
-  const qrDataUrl = await QRCode.toDataURL(member.verify_url, {
-    width: 240,
+  // Direct verification QR code (no manual ID entry!)
+  const qrData = await QRCode.toDataURL(member.verify_url, {
+    width: 260,
     margin: 1,
     color: { dark: '#04060b', light: '#ffffff' },
   })
-  const qrImg = await loadImage(qrDataUrl)
+  const qrImg = await loadSafeImage(qrData)
+  const qx = CARD_W - 244
+  const qy = 224
+  const qs = 186
   if (qrImg) {
     ctx.fillStyle = '#ffffff'
-    ctx.fillRect(CARD_W - 246, 250, 190, 190)
-    ctx.drawImage(qrImg, CARD_W - 238, 258, 174, 174)
+    ctx.fillRect(qx, qy, qs, qs)
+    ctx.drawImage(qrImg, qx + 8, qy + 8, qs - 16, qs - 16)
     ctx.strokeStyle = '#1b7eff'
-    ctx.lineWidth = 3
-    ctx.strokeRect(CARD_W - 246, 250, 190, 190)
+    ctx.lineWidth = 2.5
+    ctx.strokeRect(qx, qy, qs, qs)
   }
-  ctx.fillStyle = '#9db0c9'
-  ctx.font = '600 12px monospace'
+  ctx.fillStyle = '#a9bbd4'
+  ctx.font = '600 11px monospace'
   ctx.textAlign = 'center'
-  ctx.fillText('SCAN TO VERIFY', CARD_W - 151, 468)
+  ctx.fillText('DIRECT QR VERIFY', qx + qs / 2, qy + qs + 24)
   ctx.textAlign = 'left'
 
-  // Footer motto
-  ctx.fillStyle = '#7e90aa'
-  ctx.font = '600 14px monospace'
+  // Footer band
+  ctx.strokeStyle = 'rgba(168,187,214,0.16)'
+  ctx.beginPath(); ctx.moveTo(56, 530); ctx.lineTo(CARD_W - 56, 530); ctx.stroke()
+  ctx.fillStyle = '#97a9c4'
+  ctx.font = '600 13px monospace'
   ctx.fillText('FIVE MINDS. ONE WEB. ZERO LIMITS.', 56, 568)
   ctx.fillStyle = '#5ea5ff'
   ctx.textAlign = 'right'
-  ctx.fillText('CR80 · 85.6 × 54 MM', CARD_W - 56, 568)
+  ctx.fillText('SALTICOR · BHUBANESWAR, IN', CARD_W - 56, 568)
   ctx.textAlign = 'left'
 }
 
@@ -203,61 +323,70 @@ function drawCardBack(canvas: HTMLCanvasElement, member: IdCardSubject) {
 
   const bg = ctx.createLinearGradient(0, 0, CARD_W, CARD_H)
   bg.addColorStop(0, '#04060c')
-  bg.addColorStop(0.5, '#091120')
-  bg.addColorStop(1, '#130710')
+  bg.addColorStop(0.55, '#091224')
+  bg.addColorStop(1, '#140610')
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, CARD_W, CARD_H)
 
   ctx.fillStyle = '#ff1f38'
-  ctx.fillRect(0, 0, CARD_W, 10)
+  ctx.fillRect(0, 0, CARD_W, 9)
   ctx.fillStyle = '#1b7eff'
-  ctx.fillRect(0, CARD_H - 8, CARD_W, 8)
+  ctx.fillRect(0, CARD_H - 7, CARD_W, 7)
 
-  ctx.strokeStyle = 'rgba(27,126,255,0.32)'
-  ctx.lineWidth = 2
-  ctx.strokeRect(24, 24, CARD_W - 48, CARD_H - 48)
+  ctx.strokeStyle = 'rgba(200,214,232,0.22)'
+  ctx.lineWidth = 1.5
+  ctx.strokeRect(26, 26, CARD_W - 52, CARD_H - 52)
+  drawCornerBrackets(ctx, 26, 26, CARD_W - 52, CARD_H - 52, 22, '#1b7eff')
 
-  // Center watermark wordmark
-  ctx.fillStyle = '#f3f6fb'
+  // Subtle centered spider emblem watermark
+  ctx.save()
+  ctx.globalAlpha = 0.12
+  drawSpiderEmblem(ctx, CARD_W / 2, CARD_H / 2 + 10, 3.2)
+  ctx.restore()
+
   ctx.textAlign = 'center'
-  ctx.font = '800 50px sans-serif'
-  ctx.fillText('SALTICOR', CARD_W / 2, 130)
+  ctx.fillStyle = '#f3f6fb'
+  ctx.font = '800 44px sans-serif'
+  ctx.fillText('SALTICOR', CARD_W / 2, 114)
   ctx.fillStyle = '#ff475c'
-  ctx.font = '600 16px monospace'
-  ctx.fillText('FIVE MINDS. ONE WEB. ZERO LIMITS.', CARD_W / 2, 168)
+  ctx.font = '600 15px monospace'
+  ctx.fillText('FIVE MINDS. ONE WEB. ZERO LIMITS.', CARD_W / 2, 148)
+  ctx.textAlign = 'left'
 
   ctx.strokeStyle = 'rgba(168,187,214,0.22)'
-  ctx.lineWidth = 1.5
-  ctx.beginPath()
-  ctx.moveTo(110, 206)
-  ctx.lineTo(CARD_W - 110, 206)
-  ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(86, 184); ctx.lineTo(CARD_W - 86, 184); ctx.stroke()
 
-  ctx.textAlign = 'left'
   ctx.fillStyle = '#5ea5ff'
-  ctx.font = '700 15px monospace'
-  ctx.fillText('VERIFICATION INSTRUCTIONS', 86, 256)
-
-  ctx.fillStyle = '#c5d1e2'
+  ctx.font = '700 14px monospace'
+  ctx.fillText('VERIFICATION INSTRUCTIONS', 86, 232)
+  ctx.fillStyle = '#c8d4e5'
   ctx.font = '400 17px sans-serif'
-  ctx.fillText('1. Scan the personal QR code on the front side with any mobile camera.', 86, 294)
-  ctx.fillText('2. Confirm the secure SALTICOR verification badge and ACTIVE status.', 86, 326)
-  ctx.fillText('3. Suspended or revoked cards are never valid for organizational access.', 86, 358)
+  ctx.fillText('• Scan the front QR code with any mobile camera to open the live verification page.', 86, 270)
+  ctx.fillText('• No manual code entry is required. Only ACTIVE cards indicate approved membership.', 86, 304)
+  ctx.fillText('• Suspended or revoked credentials are invalidated immediately in real time.', 86, 338)
 
   ctx.fillStyle = '#5ea5ff'
-  ctx.font = '700 15px monospace'
-  ctx.fillText('MEMBERSHIP TERMS', 86, 424)
-  ctx.fillStyle = '#9aaabe'
-  ctx.font = '400 15px sans-serif'
-  ctx.fillText('This credential remains the property of SALTICOR — The Cyber Spider.', 86, 456)
-  ctx.fillText('It is non-transferable and must be surrendered upon revocation.', 86, 484)
+  ctx.font = '700 14px monospace'
+  ctx.fillText('ORGANIZATION DETAILS', 86, 404)
+  ctx.fillStyle = '#aebcd0'
+  ctx.font = '400 16px sans-serif'
+  ctx.fillText('SALTICOR — The Cyber Spider · Bhubaneswar, Odisha, India', 86, 438)
+  ctx.fillText(`Official Website: ${OFFICIAL_SITE}`, 86, 468)
 
+  // Issue date & Authorized signature area
+  ctx.fillStyle = '#8294ae'
+  ctx.font = '600 12px monospace'
+  ctx.fillText('ISSUE DATE', 86, 530)
   ctx.fillStyle = '#eef3fa'
-  ctx.font = '600 15px monospace'
-  ctx.fillText(`REF: ${member.member_id}`, 86, 558)
-  ctx.fillStyle = '#5ea5ff'
-  ctx.textAlign = 'right'
-  ctx.fillText('BHUBANESWAR · ODISHA · INDIA', CARD_W - 86, 558)
+  ctx.font = '700 18px monospace'
+  ctx.fillText(member.issue_date || new Date().toISOString().slice(0, 10), 86, 558)
+
+  ctx.strokeStyle = 'rgba(200,214,232,0.45)'
+  ctx.beginPath(); ctx.moveTo(CARD_W - 310, 540); ctx.lineTo(CARD_W - 86, 540); ctx.stroke()
+  ctx.fillStyle = '#9aaabe'
+  ctx.font = '600 11px monospace'
+  ctx.textAlign = 'center'
+  ctx.fillText('AUTHORIZED SIGNATURE · FOUNDER', CARD_W - 198, 562)
   ctx.textAlign = 'left'
 }
 
@@ -294,13 +423,11 @@ export function IdCardStudio({
       pdf.addImage(backImg, 'PNG', 0, 0, CR80_W_MM, CR80_H_MM)
       pdf.save(`${member.member_id}-digital-id-card.pdf`)
     } else {
-      // A4 print-ready sheet with CR80 exact scale + crop marks
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
       pdf.setFontSize(12)
       pdf.text(`SALTICOR — Print-Ready CR80 PVC Sheet (300 DPI) · ${member.member_id}`, 20, 22)
       pdf.setFontSize(9)
       pdf.text('Cut along crop marks. Exact dimensions: 85.6 mm × 54.0 mm (100% scale, no fit-to-page).', 20, 29)
-
       const x = 62
       const drawMarks = (yTop: number) => {
         pdf.setDrawColor(100, 100, 100)
@@ -315,16 +442,13 @@ export function IdCardStudio({
         pdf.line(x + CR80_W_MM + 2, yTop + CR80_H_MM, x + CR80_W_MM + m + 2, yTop + CR80_H_MM)
         pdf.line(x + CR80_W_MM, yTop + CR80_H_MM + 2, x + CR80_W_MM, yTop + CR80_H_MM + m + 2)
       }
-
       pdf.setFontSize(8)
       pdf.text('FRONT', x, 46)
       pdf.addImage(frontImg, 'PNG', x, 50, CR80_W_MM, CR80_H_MM)
       drawMarks(50)
-
       pdf.text('BACK', x, 128)
       pdf.addImage(backImg, 'PNG', x, 132, CR80_W_MM, CR80_H_MM)
       drawMarks(132)
-
       pdf.save(`${member.member_id}-pvc-print-ready-cr80.pdf`)
     }
     setBusy(false)
@@ -351,7 +475,7 @@ export function IdCardStudio({
       <div className="id-studio-controls">
         <div className="id-studio-meta">
           <ShieldCheck size={16} />
-          <span>Standard CR80 · 85.6 × 54.0 mm · 300 DPI Export</span>
+          <span>CR80 PVC · 85.6 × 54.0 mm · 300 DPI · Direct QR URL</span>
         </div>
         <div className="id-studio-actions">
           <button

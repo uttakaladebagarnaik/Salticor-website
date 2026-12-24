@@ -97,16 +97,19 @@ export function AdminConsole() {
     void loadAll()
   }, [])
 
+  const baseVerifyOrigin = (siteUrl || window.location.origin).replace(/\/+$/, '')
+
   const founderCardPool: IdCardSubject[] = [
     ...members.map(m => ({
       member_id: m.member_id,
       full_name: m.full_name,
       designation: m.designation,
       department: m.department,
+      institution: m.institution,
       avatar_url: m.avatar_url,
       issue_date: m.joined_at,
       status: m.status.toUpperCase(),
-      verify_url: `${siteUrl || window.location.origin}/verify`,
+      verify_url: `${baseVerifyOrigin}/verify/${encodeURIComponent(m.member_id)}`,
     })),
     ...foundingMembers
       .filter(f => !members.some(m => m.member_id === f.id))
@@ -115,10 +118,11 @@ export function AdminConsole() {
         full_name: f.name,
         designation: f.designation,
         department: f.interests[0] ?? 'Technology',
+        institution: f.institution,
         avatar_url: f.photo,
         issue_date: new Date().toISOString().slice(0, 10),
         status: 'ACTIVE',
-        verify_url: `${siteUrl || window.location.origin}/verify`,
+        verify_url: `${baseVerifyOrigin}/verify/${encodeURIComponent(f.id)}`,
       })),
   ]
 

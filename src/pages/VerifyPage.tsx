@@ -10,6 +10,7 @@ type PublicVerificationProfile = {
   full_name: string
   designation: string
   department?: string | null
+  institution?: string | null
   avatar_url?: string | null
   issued_at?: string | null
 }
@@ -19,7 +20,7 @@ type VerifyStatus = 'ACTIVE' | 'PENDING' | 'SUSPENDED' | 'REVOKED' | 'NOT_FOUND'
 type VerifyState =
   | { phase: 'idle' }
   | { phase: 'scanning' }
-  | { phase: 'result'; status: VerifyStatus; profile: PublicVerificationProfile | null; error?: string }
+  | { phase: 'result'; status: VerifyStatus; profile: PublicVerificationProfile | null; verifiedAt?: string; error?: string }
 
 export function VerifyPage() {
   const { token = '' } = useParams()
@@ -52,6 +53,7 @@ export function VerifyPage() {
           const res = await fetch(endpoint)
           const payload = (await res.json().catch(() => ({}))) as {
             status?: string
+            verified_at?: string
             error?: string
             profile?: PublicVerificationProfile | null
           }
@@ -60,6 +62,7 @@ export function VerifyPage() {
               phase: 'result',
               status: 'NOT_FOUND',
               profile: null,
+              verifiedAt: payload.verified_at ?? new Date().toISOString(),
               error: res.status >= 500 || res.status === 429 ? payload.error : undefined,
             }
           }
@@ -74,7 +77,7 @@ export function VerifyPage() {
                   : raw === 'PENDING' || raw === 'PENDING_APPROVAL'
                     ? 'PENDING'
                     : 'NOT_FOUND'
-          return { phase: 'result', status, profile: payload.profile ?? null }
+          return { phase: 'result', status, profile: payload.profile ?? null, verifiedAt: payload.verified_at ?? new Date().toISOString() }
         } catch {
           return {
             phase: 'result',
@@ -224,8 +227,8 @@ export function VerifyPage() {
                   <div className="verification-status">
                     <span>{state.status === 'ACTIVE' ? <Check size={18} /> : <Icon size={18} />}</span>
                     <div>
-                      <b>{meta.label}</b>
-                      <small>Approved public info only · Private data never exposed</small>
+                      <b>{state.status === 'ACTIVE' ? 'VERIFIED · ACTIVE' : `NOT VERIFIED · ${meta.label}`}</b>
+                      <small>SALTICOR — The Cyber Spider · Approved public info only</small>
                     </div>
                   </div>
 
@@ -242,6 +245,10 @@ export function VerifyPage() {
                       </div>
                       <div className="verification-facts">
                         <p>
+                          <span>Organization</span>
+                          <b>SALTICOR — The Cyber Spider</b>
+                        </p>
+                        <p>
                           <span>Member ID</span>
                           <b>{state.profile.member_id}</b>
                         </p>
@@ -251,10 +258,22 @@ export function VerifyPage() {
                             <b>{state.profile.department}</b>
                           </p>
                         )}
+                        {state.profile.institution && (
+                          <p>
+                            <span>Institution</span>
+                            <b>{state.profile.institution}</b>
+                          </p>
+                        )}
                         <p>
                           <span>Status</span>
                           <b>{state.status}</b>
                         </p>
+                        {state.verifiedAt && (
+                          <p>
+                            <span>Checked</span>
+                            <b>{new Date(state.verifiedAt).toLocaleString()}</b>
+                          </p>
+                        )}
                       </div>
                     </>
                   ) : (
