@@ -126,21 +126,22 @@ export function AdminConsole() {
 
   async function submitInvitation(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (busy) return
+    const form = e.currentTarget
+    const f = new FormData(form)
     setMessage('')
     if (!apiBase || !supabase) {
       setMessage('Deploy the Cloudflare Worker API (VITE_API_URL) and configure Supabase to send live founder invitations.')
       return
     }
-    const { data: sess } = await supabase.auth.getSession()
-    const jwt = sess.session?.access_token
-    if (!jwt) {
-      setMessage('Session expired. Please sign in again.')
-      return
-    }
-    const form = e.currentTarget
-    const f = new FormData(form)
     setBusy(true)
     try {
+      const { data: sess } = await supabase.auth.getSession()
+      const jwt = sess.session?.access_token
+      if (!jwt) {
+        setMessage('Session expired. Please sign in again.')
+        return
+      }
       const res = await fetch(`${apiBase}/api/admin/invite-member`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
@@ -344,7 +345,7 @@ export function AdminConsole() {
                   <span>Biography</span>
                   <textarea name="bio" rows={3} placeholder="Short public biography" />
                 </label>
-                <button className="button button-red" disabled={busy}>
+                <button type="submit" className="button button-red" disabled={busy}>
                   {busy ? 'Creating Invitation…' : 'Create Invitation & Send OTP'}
                 </button>
               </form>
