@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Check, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { supabase } from '../supabase'
 
 export function InviteAcceptPage() {
   const [params] = useSearchParams()
+  const provider = params.get('provider') === 'resend' ? 'resend' : 'supabase'
   const [step, setStep] = useState<'otp' | 'password' | 'done'>('otp')
   const [token, setToken] = useState(params.get('token') ?? '')
   const [email, setEmail] = useState(params.get('email') ?? '')
@@ -16,15 +18,52 @@ export function InviteAcceptPage() {
 
   const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 
+  // If the invited member clicked the Supabase Auth invite link directly,
+  // detect the verified session and advance straight to password setup.
+  useEffect(() => {
+    if (provider !== 'supabase' || !supabase) return
+    supabase.auth.getSession().then(({ data }) => {
+      const sessUser = data.session?.user
+      if (sessUser?.email && sessUser.email_confirmed_at) {
+        if (!email || sessUser.email.toLowerCase() === email.toLowerCase()) {
+          setEmail(sessUser.email)
+          const metaId = (sessUser.user_metadata as Record<string, unknown> | undefined)?.member_id
+          if (typeof metaId === 'string') setMemberId(metaId)
+          setStep('password')
+        }
+      }
+    })
+  }, [provider])
+
   async function verifyOtp(e: FormEvent) {
     e.preventDefault()
     setError('')
-    if (!apiBase) {
-      setError('Backend API (VITE_API_URL) is not configured yet. Deploy the Cloudflare Worker to process OTP verification.')
-      return
-    }
     setBusy(true)
     try {
+      if (provider === 'supabase') {
+        if (!supabase) {
+          setError('Supabase Auth is not configured.')
+          return
+        }
+        const { data, error: otpErr } = await supabase.auth.verifyOtp({
+          email: email.trim().toLowerCase(),
+          token: otp.trim(),
+          type: 'invite',
+        })
+        if (otpErr || !data.session) {
+          setError(otpErr?.message ?? 'Invalid or expired verification code.')
+          return
+        }
+        const metaId = (data.user?.user_metadata as Record<string, unknown> | undefined)?.member_id
+        if (typeof metaId === 'string') setMemberId(metaId)
+        setStep('password')
+        return
+      }
+
+      if (!apiBase) {
+        setError('Backend API (VITE_API_URL) is not configured yet.')
+        return
+      }
       const res = await fetch(`${apiBase}/api/auth/verify-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -54,8 +93,43 @@ export function InviteAcceptPage() {
       setError('Passwords do not match.')
       return
     }
+    if (!apiBase) {
+      setError('Backend API (VITE_API_URL) is not configured yet.')
+      return
+    }
     setBusy(true)
     try {
+      if (provider === 'supabase') {
+        if (!supabase) {
+          setError('Supabase Auth is not configured.')
+          return
+        }
+        const { error: pwdErr } = await supabase.auth.updateUser({ password })
+        if (pwdErr) {
+          setError(pwdErr.message)
+          return
+        }
+        const { data: sess } = await supabase.auth.getSession()
+        const jwt = sess.session?.access_token
+        if (!jwt) {
+          setError('Verified session missing. Re-open your invite link.')
+          return
+        }
+        const res = await fetch(`${apiBase}/api/auth/complete-supabase-invite`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+          body: JSON.stringify({ token: token.trim() }),
+        })
+        const payload = (await res.json()) as { error?: string; member_id?: string }
+        if (!res.ok) {
+          setError(payload.error ?? 'Could not finalize invitation.')
+          return
+        }
+        if (payload.member_id) setMemberId(payload.member_id)
+        setStep('done')
+        return
+      }
+
       const res = await fetch(`${apiBase}/api/auth/set-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -90,22 +164,28 @@ export function InviteAcceptPage() {
         {step === 'otp' && (
           <form onSubmit={verifyOtp}>
             <p style={{ margin: '0 0 6px', fontSize: 13.5, color: '#8d99ad' }}>
-              Public registration is disabled. Enter the invitation token and 6-digit OTP sent to your invited email.
+              Public registration is disabled. Open your invite email link or enter the invitation token and verification code sent to your invited email.
             </p>
             <label className="form-field">
               <span>Invitation token</span>
-              <input value={token} onChange={e => setToken(e.target.value)} required placeholder="Token from email link" />
+              <input value={token} onChange={e => setToken(e.target.value)} required placeholder="Token from invite URL" />
             </label>
             <label className="form-field">
               <span>Invited email address</span>
               <input value={email} onChange={e => setEmail(e.target.value)} type="email" required placeholder="you@example.com" />
             </label>
             <label className="form-field">
-              <span>6-digit OTP code</span>
-              <input value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} required inputMode="numeric" placeholder="000000" />
+              <span>Email verification code (OTP)</span>
+              <input
+                value={otp}
+                onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                required
+                inputMode="numeric"
+                placeholder="Enter code from email"
+              />
             </label>
             {error && <div className="form-error">{error}</div>}
-            <button className="button button-red submit-button" disabled={busy}>
+            <button type="submit" className="button button-red submit-button" disabled={busy}>
               {busy ? 'Verifying…' : 'Verify Email OTP'} <ArrowRight size={15} />
             </button>
           </form>
@@ -114,7 +194,7 @@ export function InviteAcceptPage() {
         {step === 'password' && (
           <form onSubmit={setPwd}>
             <div className="success-inline" style={{ marginBottom: 8 }}>
-              <Check size={15} /> Email verified! Reserved ID: <b>{memberId}</b>
+              <Check size={15} /> Email verified!{memberId ? <> Reserved ID: <b>{memberId}</b></> : null}
             </div>
             <p style={{ margin: '0 0 6px', fontSize: 13.5, color: '#8d99ad' }}>
               Create a strong password (10+ characters). Your account will enter <b>PENDING_APPROVAL</b> until the Founder activates it.
@@ -128,7 +208,7 @@ export function InviteAcceptPage() {
               <input value={confirm} onChange={e => setConfirm(e.target.value)} type="password" required minLength={10} />
             </label>
             {error && <div className="form-error">{error}</div>}
-            <button className="button button-red submit-button" disabled={busy}>
+            <button type="submit" className="button button-red submit-button" disabled={busy}>
               {busy ? 'Creating Account…' : 'Set Password & Finish'} <ArrowRight size={15} />
             </button>
           </form>
@@ -143,7 +223,7 @@ export function InviteAcceptPage() {
               <div>
                 <h2 style={{ fontSize: 20, margin: '0 0 6px' }}>Email verified &amp; password set.</h2>
                 <p>
-                  Your membership is now <b>PENDING_APPROVAL</b>. Once the Founder activates it, you will receive a welcome email with your active portal access.
+                  Your membership{memberId ? ` (${memberId})` : ''} is now <b>PENDING_APPROVAL</b>. Once the Founder activates it, you will gain full portal access.
                 </p>
               </div>
             </div>

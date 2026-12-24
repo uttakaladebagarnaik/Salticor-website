@@ -3,9 +3,10 @@ main = "index.ts"
 compatibility_date = "2025-09-15"
 
 # Configure private secrets with `wrangler secret put`:
-#   SUPABASE_URL
-#   SUPABASE_SERVICE_ROLE_KEY
-#   RESEND_API_KEY
-#   RESEND_FROM_EMAIL
-#   SITE_URL
-#   FOUNDER_ALLOWED_EMAIL (optional extra lock to exact founder email)
+#   SUPABASE_URL                (required)
+#   SUPABASE_SERVICE_ROLE_KEY   (required)
+#   SITE_URL                    (required)
+#   FOUNDER_ALLOWED_EMAIL       (optional extra lock to exact founder email)
+#   EMAIL_PROVIDER              (optional: "supabase" [default, no custom domain needed] or "resend")
+#   RESEND_API_KEY              (required only when EMAIL_PROVIDER="resend")
+#   RESEND_FROM_EMAIL           (required only when EMAIL_PROVIDER="resend"; verified non-gmail domain)

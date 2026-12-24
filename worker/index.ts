@@ -7,10 +7,28 @@ import { otpVerificationEmail, statusChangeEmail, welcomeActiveEmail } from './e
 export interface Env {
   SUPABASE_URL: string
   SUPABASE_SERVICE_ROLE_KEY: string
-  RESEND_API_KEY: string
-  RESEND_FROM_EMAIL: string
+  EMAIL_PROVIDER?: 'supabase' | 'resend'
+  RESEND_API_KEY?: string
+  RESEND_FROM_EMAIL?: string
   SITE_URL: string
   FOUNDER_ALLOWED_EMAIL?: string
+}
+
+function isGmailSender(from: string | undefined): boolean {
+  if (!from) return false
+  return /@gmail\.com\b/i.test(from)
+}
+
+function resolveEmailProvider(env: Env): 'supabase' | 'resend' {
+  if (
+    env.EMAIL_PROVIDER === 'resend' &&
+    env.RESEND_API_KEY &&
+    env.RESEND_FROM_EMAIL &&
+    !isGmailSender(env.RESEND_FROM_EMAIL)
+  ) {
+    return 'resend'
+  }
+  return 'supabase'
 }
 
 const CORS_HEADERS = (origin: string | null) => ({
@@ -159,17 +177,19 @@ export default {
 
     // PUBLIC: Safe health & configuration readiness check (never reveals secret values)
     if (request.method === 'GET' && path === '/api/health') {
+      const provider = resolveEmailProvider(env)
       return json(
         {
           ok: true,
           service: 'salticor-api',
+          email_provider: provider,
           configured: {
             SUPABASE_URL: Boolean(env.SUPABASE_URL),
             SUPABASE_SERVICE_ROLE_KEY: Boolean(env.SUPABASE_SERVICE_ROLE_KEY),
-            RESEND_API_KEY: Boolean(env.RESEND_API_KEY),
-            RESEND_FROM_EMAIL: Boolean(env.RESEND_FROM_EMAIL),
             SITE_URL: Boolean(env.SITE_URL),
             FOUNDER_ALLOWED_EMAIL: Boolean(env.FOUNDER_ALLOWED_EMAIL),
+            RESEND_API_KEY: Boolean(env.RESEND_API_KEY),
+            RESEND_FROM_EMAIL_VALID: Boolean(env.RESEND_FROM_EMAIL && !isGmailSender(env.RESEND_FROM_EMAIL)),
           },
         },
         200,
@@ -212,19 +232,22 @@ export default {
       )
     }
 
-    // FOUNDER-ONLY: Create member invitation & generate permanent Member ID + OTP
+    // FOUNDER-ONLY: Create member invitation & generate permanent Member ID + email verification
     if (request.method === 'POST' && path === '/api/admin/invite-member') {
-      const missing = missingEnvKeys(env, [
-        'SUPABASE_URL',
-        'SUPABASE_SERVICE_ROLE_KEY',
-        'RESEND_API_KEY',
-        'RESEND_FROM_EMAIL',
-        'SITE_URL',
-      ])
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SITE_URL'])
       if (missing.length) {
         return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
       }
 
+      if (env.EMAIL_PROVIDER === 'resend' && isGmailSender(env.RESEND_FROM_EMAIL)) {
+        return json(
+          { error: 'Refusing to send via Resend using a gmail.com sender address. Set EMAIL_PROVIDER=supabase for no-domain development, or configure a verified custom domain.' },
+          400,
+          origin,
+        )
+      }
+
+      const provider = resolveEmailProvider(env)
       const founder = await requireFounder(request, env, origin)
       if (founder instanceof Response) return founder
 
@@ -242,8 +265,8 @@ export default {
 
       const inviteToken = randomHex(24)
       const inviteTokenHash = await sha256Hex(inviteToken)
-      const otpCode = generateSixDigitOtp()
-      const otpHash = await sha256Hex(`${email}:${otpCode}`)
+      const otpCode = provider === 'resend' ? generateSixDigitOtp() : null
+      const otpHash = otpCode ? await sha256Hex(`${email}:${otpCode}`) : null
       const otpExpiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
 
       const insRes = await sbRest(env, '/rest/v1/member_invitations', {
@@ -275,11 +298,58 @@ export default {
         )
       }
 
-      const inviteUrl = `${env.SITE_URL.replace(/\/$/, '')}/invite?token=${encodeURIComponent(inviteToken)}&email=${encodeURIComponent(email)}`
+      const inviteUrl = `${env.SITE_URL.replace(/\/$/, '')}/invite?token=${encodeURIComponent(inviteToken)}&email=${encodeURIComponent(email)}&provider=${provider}`
+
+      if (provider === 'supabase') {
+        const sbInviteRes = await fetch(
+          `${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/invite?redirect_to=${encodeURIComponent(inviteUrl)}`,
+          {
+            method: 'POST',
+            headers: {
+              apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+              Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              email,
+              data: { full_name: fullName, member_id: memberId, invitation_flow: true },
+            }),
+          },
+        )
+        const sbPayload = (await sbInviteRes.json().catch(() => ({}))) as { msg?: string; message?: string; id?: string }
+        const sentOk = sbInviteRes.ok
+        const errMsg = sentOk ? null : sbPayload.msg ?? sbPayload.message ?? `Supabase Auth HTTP ${sbInviteRes.status}`
+
+        await sbRest(env, '/rest/v1/email_delivery_logs', {
+          method: 'POST',
+          body: JSON.stringify({
+            recipient_masked: maskEmail(email),
+            template: 'supabase_auth_invite',
+            subject: 'SALTICOR — Invitation (Supabase Auth)',
+            provider_message_id: sbPayload.id ?? null,
+            status: sentOk ? 'sent' : 'failed',
+            error_summary: errMsg,
+            triggered_by: founder.uid,
+          }),
+        })
+
+        return json(
+          {
+            ok: sentOk,
+            member_id: memberId,
+            email_provider: 'supabase',
+            email_status: sentOk ? 'sent' : 'failed',
+            email_error: errMsg,
+          },
+          sentOk ? 201 : 502,
+          origin,
+        )
+      }
+
       const mail = otpVerificationEmail({
         fullName,
         memberId,
-        otpCode,
+        otpCode: otpCode!,
         inviteUrl,
         expiresMinutes: 15,
         siteUrl: env.SITE_URL,
@@ -296,12 +366,78 @@ export default {
         {
           ok: emailResult.status === 'sent',
           member_id: memberId,
+          email_provider: 'resend',
           email_status: emailResult.status,
           email_error: emailResult.errorSummary,
         },
         emailResult.status === 'sent' ? 201 : 502,
         origin,
       )
+    }
+
+    // INVITED MEMBER (SUPABASE AUTH FLOW): Finalize verified invitation into PENDING_APPROVAL member
+    if (request.method === 'POST' && path === '/api/auth/complete-supabase-invite') {
+      const authHeader = request.headers.get('Authorization')
+      if (!authHeader?.startsWith('Bearer ')) return json({ error: 'Authenticated Supabase session required.' }, 401, origin)
+      const jwt = authHeader.slice(7)
+
+      const userRes = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/user`, {
+        headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${jwt}` },
+      })
+      if (!userRes.ok) return json({ error: 'Invalid Supabase session.' }, 401, origin)
+      const sbUser = (await userRes.json()) as { id?: string; email?: string; email_confirmed_at?: string | null }
+      if (!sbUser.id || !sbUser.email || !sbUser.email_confirmed_at) {
+        return json({ error: 'Email ownership has not been verified yet.' }, 403, origin)
+      }
+
+      const body = (await request.json()) as { token?: string }
+      const token = String(body.token ?? '').trim()
+      if (!token) return json({ error: 'Invitation token is required.' }, 400, origin)
+
+      const tokenHash = await sha256Hex(token)
+      const email = sbUser.email.toLowerCase()
+      const invRes = await sbRest(
+        env,
+        `/rest/v1/member_invitations?invite_token_hash=eq.${encodeURIComponent(tokenHash)}&email=eq.${encodeURIComponent(email)}&select=*`,
+      )
+      const rows = (await invRes.json()) as Array<Record<string, unknown>>
+      const inv = rows[0]
+      if (!inv) return json({ error: 'No matching invitation found for this verified email.' }, 404, origin)
+      if (inv.state === 'activated') return json({ ok: true, status: 'PENDING_APPROVAL', member_id: inv.member_id }, 200, origin)
+      if (new Date(String(inv.expires_at)).getTime() < Date.now()) {
+        return json({ error: 'This invitation has expired.' }, 410, origin)
+      }
+
+      const memberIns = await sbRest(env, '/rest/v1/members', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: sbUser.id,
+          member_id: inv.member_id,
+          full_name: inv.full_name,
+          email: inv.email,
+          designation: inv.designation,
+          department: inv.department,
+          institution: inv.institution,
+          bio: inv.bio,
+          skills: inv.skills,
+          avatar_url: inv.photo_url,
+          status: 'pending',
+          is_public: false,
+        }),
+      })
+      if (!memberIns.ok) {
+        const errText = await memberIns.text()
+        if (!/duplicate|unique/i.test(errText)) {
+          return json({ error: 'Failed to create pending member record.' }, 500, origin)
+        }
+      }
+
+      await sbRest(env, `/rest/v1/member_invitations?id=eq.${inv.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ state: 'activated', email_verified_at: sbUser.email_confirmed_at }),
+      })
+
+      return json({ ok: true, status: 'PENDING_APPROVAL', member_id: inv.member_id }, 200, origin)
     }
 
     // INVITED MEMBER: Verify email OTP (rate-limited, expiring, bound to exact email)
