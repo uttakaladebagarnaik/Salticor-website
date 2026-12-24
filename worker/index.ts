@@ -1,0 +1,432 @@
+// SALTICOR Digital Ecosystem — Cloudflare Workers Edge API
+// Handles server-side Founder authorization, invitation creation, OTP verification,
+// password provisioning, hashed QR token verification, token rotation and Resend emails.
+
+import { otpVerificationEmail, statusChangeEmail, welcomeActiveEmail } from './email-templates'
+
+export interface Env {
+  SUPABASE_URL: string
+  SUPABASE_SERVICE_ROLE_KEY: string
+  RESEND_API_KEY: string
+  RESEND_FROM_EMAIL: string
+  SITE_URL: string
+  FOUNDER_ALLOWED_EMAIL?: string
+}
+
+const CORS_HEADERS = (origin: string | null) => ({
+  'Access-Control-Allow-Origin': origin ?? '*',
+  'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+})
+
+function json(data: unknown, status = 200, origin: string | null = null) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...CORS_HEADERS(origin) },
+  })
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input)
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+function randomHex(byteLength = 32): string {
+  const buf = new Uint8Array(byteLength)
+  crypto.getRandomValues(buf)
+  return Array.from(buf)
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+function generateSixDigitOtp(): string {
+  const buf = new Uint32Array(1)
+  crypto.getRandomValues(buf)
+  return String(buf[0] % 1000000).padStart(6, '0')
+}
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@')
+  if (!local || !domain) return '***'
+  return `${local.slice(0, 2)}***@${domain}`
+}
+
+async function sbRest(env: Env, path: string, init: RequestInit = {}) {
+  return fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}${path}`, {
+    ...init,
+    headers: {
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      'Content-Type': 'application/json',
+      ...(init.headers ?? {}),
+    },
+  })
+}
+
+async function requireFounder(request: Request, env: Env): Promise<{ uid: string; email: string } | Response> {
+  const authHeader = request.headers.get('Authorization')
+  if (!authHeader?.startsWith('Bearer ')) return json({ error: 'Authentication required' }, 401)
+  const jwt = authHeader.slice(7)
+
+  const userRes = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/user`, {
+    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${jwt}` },
+  })
+  if (!userRes.ok) return json({ error: 'Invalid session' }, 401)
+  const user = (await userRes.json()) as { id?: string; email?: string }
+  if (!user.id || !user.email) return json({ error: 'Invalid user record' }, 401)
+
+  if (env.FOUNDER_ALLOWED_EMAIL && user.email.toLowerCase() !== env.FOUNDER_ALLOWED_EMAIL.toLowerCase()) {
+    return json({ error: 'Founder authorization required' }, 403)
+  }
+
+  const profRes = await sbRest(env, `/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role`)
+  if (!profRes.ok) return json({ error: 'Role check failed' }, 500)
+  const profRows = (await profRes.json()) as Array<{ role?: string }>
+  if (profRows[0]?.role !== 'admin') return json({ error: 'Founder administrator role required' }, 403)
+
+  return { uid: user.id, email: user.email }
+}
+
+async function sendResendEmail(
+  env: Env,
+  params: { to: string; subject: string; html: string; template: string; triggeredBy?: string },
+) {
+  let status: 'sent' | 'failed' = 'failed'
+  let messageId: string | null = null
+  let errorSummary: string | null = null
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: env.RESEND_FROM_EMAIL,
+        to: [params.to],
+        subject: params.subject,
+        html: params.html,
+      }),
+    })
+    const payload = (await res.json()) as { id?: string; message?: string }
+    if (res.ok && payload.id) {
+      status = 'sent'
+      messageId = payload.id
+    } else {
+      errorSummary = payload.message ?? `HTTP ${res.status}`
+    }
+  } catch (err) {
+    errorSummary = err instanceof Error ? err.message : 'Email delivery error'
+  }
+
+  await sbRest(env, '/rest/v1/email_delivery_logs', {
+    method: 'POST',
+    body: JSON.stringify({
+      recipient_masked: maskEmail(params.to),
+      template: params.template,
+      subject: params.subject,
+      provider_message_id: messageId,
+      status,
+      error_summary: errorSummary,
+      triggered_by: params.triggeredBy ?? null,
+    }),
+  })
+
+  return { status, messageId, errorSummary }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const origin = request.headers.get('Origin')
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS(origin) })
+
+    const url = new URL(request.url)
+    const path = url.pathname
+
+    // PUBLIC: Verify opaque QR token (returns ONLY limited public profile; logs minimal record)
+    if (request.method === 'GET' && path.startsWith('/api/verify/')) {
+      const rawToken = decodeURIComponent(path.slice('/api/verify/'.length)).trim()
+      if (!rawToken || rawToken.length < 16) return json({ valid: false, status: 'INVALID' }, 404, origin)
+
+      const tokenHash = await sha256Hex(rawToken)
+      const res = await sbRest(env, '/rest/v1/rpc/verify_qr_token_hash', {
+        method: 'POST',
+        body: JSON.stringify({ p_token_hash: tokenHash }),
+      })
+      if (!res.ok) return json({ valid: false, status: 'INVALID' }, 500, origin)
+      const rows = (await res.json()) as Array<Record<string, unknown>>
+      const profile = rows[0]
+      if (!profile) return json({ valid: false, status: 'INVALID' }, 404, origin)
+
+      return json(
+        {
+          valid: profile.lifecycle_status === 'ACTIVE',
+          status: profile.lifecycle_status,
+          profile: {
+            member_id: profile.member_id,
+            full_name: profile.full_name,
+            designation: profile.designation,
+            department: profile.department,
+            avatar_url: profile.avatar_url,
+            issued_at: profile.issued_at,
+          },
+        },
+        200,
+        origin,
+      )
+    }
+
+    // FOUNDER-ONLY: Create member invitation & generate permanent Member ID + OTP
+    if (request.method === 'POST' && path === '/api/admin/invite-member') {
+      const founder = await requireFounder(request, env)
+      if (founder instanceof Response) return founder
+
+      const body = (await request.json()) as Record<string, unknown>
+      const email = String(body.email ?? '').trim().toLowerCase()
+      const fullName = String(body.full_name ?? '').trim()
+      if (!email || !fullName) return json({ error: 'Full name and email are required.' }, 400, origin)
+
+      const idRes = await sbRest(env, '/rest/v1/rpc/generate_permanent_member_id', {
+        method: 'POST',
+        body: JSON.stringify({ p_prefix: body.prefix === 'FND' ? 'FND' : 'MBR' }),
+      })
+      if (!idRes.ok) return json({ error: 'Failed to allocate permanent Member ID.' }, 500, origin)
+      const memberId = (await idRes.json()) as string
+
+      const inviteToken = randomHex(24)
+      const inviteTokenHash = await sha256Hex(inviteToken)
+      const otpCode = generateSixDigitOtp()
+      const otpHash = await sha256Hex(`${email}:${otpCode}`)
+      const otpExpiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
+
+      const insRes = await sbRest(env, '/rest/v1/member_invitations', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({
+          member_id: memberId,
+          full_name: fullName,
+          email,
+          designation: String(body.designation ?? 'Member'),
+          department: String(body.department ?? 'Software Development'),
+          institution: body.institution ? String(body.institution) : null,
+          bio: String(body.bio ?? ''),
+          skills: Array.isArray(body.skills) ? body.skills : [],
+          invite_token_hash: inviteTokenHash,
+          otp_hash: otpHash,
+          otp_expires_at: otpExpiresAt,
+          state: 'pending',
+          invited_by: founder.uid,
+        }),
+      })
+      if (!insRes.ok) return json({ error: 'Duplicate email or invalid invitation details.' }, 409, origin)
+
+      const inviteUrl = `${env.SITE_URL.replace(/\/$/, '')}/invite?token=${encodeURIComponent(inviteToken)}&email=${encodeURIComponent(email)}`
+      const mail = otpVerificationEmail({
+        fullName,
+        memberId,
+        otpCode,
+        inviteUrl,
+        expiresMinutes: 15,
+        siteUrl: env.SITE_URL,
+      })
+      const emailResult = await sendResendEmail(env, {
+        to: email,
+        subject: mail.subject,
+        html: mail.html,
+        template: 'otp_invitation',
+        triggeredBy: founder.uid,
+      })
+
+      return json({ ok: true, member_id: memberId, email_status: emailResult.status }, 201, origin)
+    }
+
+    // INVITED MEMBER: Verify email OTP (rate-limited, expiring, bound to exact email)
+    if (request.method === 'POST' && path === '/api/auth/verify-otp') {
+      const body = (await request.json()) as { token?: string; email?: string; otp?: string }
+      const token = String(body.token ?? '').trim()
+      const email = String(body.email ?? '').trim().toLowerCase()
+      const otp = String(body.otp ?? '').trim()
+      if (!token || !email || !/^\d{6}$/.test(otp)) return json({ error: 'Valid invitation token, email and 6-digit OTP required.' }, 400, origin)
+
+      const tokenHash = await sha256Hex(token)
+      const invRes = await sbRest(
+        env,
+        `/rest/v1/member_invitations?invite_token_hash=eq.${encodeURIComponent(tokenHash)}&email=eq.${encodeURIComponent(email)}&select=*`,
+      )
+      const rows = (await invRes.json()) as Array<Record<string, unknown>>
+      const inv = rows[0]
+      if (!inv) return json({ error: 'Invitation not found.' }, 404, origin)
+      if (inv.state !== 'pending') return json({ error: 'Invitation is no longer pending verification.' }, 409, origin)
+      if (Number(inv.otp_attempts ?? 0) >= 5) return json({ error: 'Too many invalid OTP attempts. Request a new invitation.' }, 429, origin)
+      if (new Date(String(inv.otp_expires_at)).getTime() < Date.now()) return json({ error: 'OTP has expired.' }, 410, origin)
+
+      const expectedHash = await sha256Hex(`${email}:${otp}`)
+      if (expectedHash !== inv.otp_hash) {
+        await sbRest(env, `/rest/v1/member_invitations?id=eq.${inv.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ otp_attempts: Number(inv.otp_attempts ?? 0) + 1 }),
+        })
+        return json({ error: 'Incorrect OTP code.' }, 401, origin)
+      }
+
+      await sbRest(env, `/rest/v1/member_invitations?id=eq.${inv.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ state: 'email_verified', email_verified_at: new Date().toISOString(), otp_hash: null }),
+      })
+
+      return json({ ok: true, member_id: inv.member_id, full_name: inv.full_name }, 200, origin)
+    }
+
+    // INVITED MEMBER: Set password after email OTP verification
+    if (request.method === 'POST' && path === '/api/auth/set-password') {
+      const body = (await request.json()) as { token?: string; email?: string; password?: string }
+      const token = String(body.token ?? '').trim()
+      const email = String(body.email ?? '').trim().toLowerCase()
+      const password = String(body.password ?? '')
+      if (!token || !email || password.length < 10) return json({ error: 'Password must be at least 10 characters.' }, 400, origin)
+
+      const tokenHash = await sha256Hex(token)
+      const invRes = await sbRest(
+        env,
+        `/rest/v1/member_invitations?invite_token_hash=eq.${encodeURIComponent(tokenHash)}&email=eq.${encodeURIComponent(email)}&select=*`,
+      )
+      const rows = (await invRes.json()) as Array<Record<string, unknown>>
+      const inv = rows[0]
+      if (!inv || inv.state !== 'email_verified') return json({ error: 'Complete email OTP verification first.' }, 403, origin)
+
+      const createUserRes = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/admin/users`, {
+        method: 'POST',
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email, password, email_confirm: true }),
+      })
+      if (!createUserRes.ok) return json({ error: 'Could not provision account. Contact the Founder.' }, 409, origin)
+      const created = (await createUserRes.json()) as { id: string }
+
+      // Create member record in PENDING_APPROVAL state (Founder approval remains separate!)
+      await sbRest(env, '/rest/v1/members', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: created.id,
+          member_id: inv.member_id,
+          full_name: inv.full_name,
+          email: inv.email,
+          designation: inv.designation,
+          department: inv.department,
+          institution: inv.institution,
+          bio: inv.bio,
+          skills: inv.skills,
+          avatar_url: inv.photo_url,
+          status: 'pending',
+          is_public: false,
+        }),
+      })
+
+      await sbRest(env, `/rest/v1/member_invitations?id=eq.${inv.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ state: 'activated' }),
+      })
+
+      return json({ ok: true, status: 'PENDING_APPROVAL' }, 200, origin)
+    }
+
+    // FOUNDER-ONLY: Rotate QR token & send welcome/status email
+    if (request.method === 'POST' && path === '/api/admin/rotate-qr') {
+      const founder = await requireFounder(request, env)
+      if (founder instanceof Response) return founder
+
+      const body = (await request.json()) as { member_uuid?: string }
+      if (!body.member_uuid) return json({ error: 'member_uuid is required' }, 400, origin)
+
+      await sbRest(env, `/rest/v1/verification_tokens?member_uuid=eq.${encodeURIComponent(body.member_uuid)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: false, rotated_at: new Date().toISOString() }),
+      })
+
+      const rawToken = randomHex(24)
+      const tokenHash = await sha256Hex(rawToken)
+      await sbRest(env, '/rest/v1/verification_tokens', {
+        method: 'POST',
+        body: JSON.stringify({
+          member_uuid: body.member_uuid,
+          token_hash: tokenHash,
+          is_active: true,
+          created_by: founder.uid,
+        }),
+      })
+
+      return json(
+        {
+          ok: true,
+          verify_url: `${env.SITE_URL.replace(/\/$/, '')}/verify/${rawToken}`,
+        },
+        200,
+        origin,
+      )
+    }
+
+    // FOUNDER-ONLY: Send / resend Welcome Email
+    if (request.method === 'POST' && path === '/api/admin/resend-welcome') {
+      const founder = await requireFounder(request, env)
+      if (founder instanceof Response) return founder
+
+      const body = (await request.json()) as { email?: string; full_name?: string; member_id?: string; designation?: string; department?: string; verify_url?: string }
+      if (!body.email || !body.member_id || !body.full_name) return json({ error: 'Missing required member fields' }, 400, origin)
+
+      const mail = welcomeActiveEmail({
+        fullName: body.full_name,
+        memberId: body.member_id,
+        designation: body.designation ?? 'Member',
+        department: body.department ?? 'SALTICOR',
+        profileUrl: `${env.SITE_URL.replace(/\/$/, '')}/members/${encodeURIComponent(body.member_id)}`,
+        verifyUrl: body.verify_url ?? `${env.SITE_URL.replace(/\/$/, '')}/verify`,
+        portalUrl: `${env.SITE_URL.replace(/\/$/, '')}/portal`,
+        siteUrl: env.SITE_URL,
+      })
+      const emailResult = await sendResendEmail(env, {
+        to: body.email,
+        subject: mail.subject,
+        html: mail.html,
+        template: 'welcome_active',
+        triggeredBy: founder.uid,
+      })
+      return json({ ok: emailResult.status === 'sent', status: emailResult.status, error: emailResult.errorSummary }, 200, origin)
+    }
+
+    // FOUNDER-ONLY: Send status update email (Suspended / Revoked / Active)
+    if (request.method === 'POST' && path === '/api/admin/status-email') {
+      const founder = await requireFounder(request, env)
+      if (founder instanceof Response) return founder
+
+      const body = (await request.json()) as { email?: string; full_name?: string; member_id?: string; status?: 'ACTIVE' | 'SUSPENDED' | 'REVOKED'; reason?: string }
+      if (!body.email || !body.member_id || !body.status) return json({ error: 'Missing fields' }, 400, origin)
+
+      const mail = statusChangeEmail({
+        fullName: body.full_name ?? 'Member',
+        memberId: body.member_id,
+        newStatus: body.status,
+        reason: body.reason,
+        siteUrl: env.SITE_URL,
+      })
+      const emailResult = await sendResendEmail(env, {
+        to: body.email,
+        subject: mail.subject,
+        html: mail.html,
+        template: `status_${body.status.toLowerCase()}`,
+        triggeredBy: founder.uid,
+      })
+      return json({ ok: emailResult.status === 'sent', status: emailResult.status }, 200, origin)
+    }
+
+    return json({ error: 'Route not found' }, 404, origin)
+  },
+}
