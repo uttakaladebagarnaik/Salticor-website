@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Activity,
   Award,
@@ -10,11 +10,13 @@ import {
   CreditCard,
   FileCheck,
   LayoutDashboard,
+  LogOut,
   Mail,
   QrCode,
   ScrollText,
   Settings,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -62,6 +64,7 @@ const adminNav: Array<{ id: AdminSection; label: string; icon: typeof Users }> =
 ]
 
 export function AdminConsole() {
+  const navigate = useNavigate()
   const [section, setSection] = useState<AdminSection>('overview')
   const [members, setMembers] = useState<Member[]>([])
   const [invitations, setInvitations] = useState<Array<Record<string, unknown>>>([])
@@ -70,6 +73,8 @@ export function AdminConsole() {
   const [verifyLogs, setVerifyLogs] = useState<Array<Record<string, unknown>>>([])
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([])
   const [selectedCardId, setSelectedCardId] = useState<string>(foundingMembers[0].id)
+  const [deleteTarget, setDeleteTarget] = useState<Member | null>(null)
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -281,6 +286,66 @@ export function AdminConsole() {
     }
   }
 
+  async function handleAdminLogout() {
+    if (supabase) await supabase.auth.signOut()
+    navigate('/login')
+  }
+
+  function isProtectedFounder(m: Member): boolean {
+    return (
+      m.member_id.toUpperCase() === 'SLC-F001' ||
+      (m.email ?? '').trim().toLowerCase() === 'uttakaladeba.codes@gmail.com'
+    )
+  }
+
+  async function confirmDeleteMember() {
+    if (!deleteTarget || !apiBase || !supabase || busy) return
+    if (deleteConfirmText.trim().toUpperCase() !== deleteTarget.member_id.toUpperCase()) {
+      setMessage(`Type exact Member ID (${deleteTarget.member_id}) to confirm permanent deletion.`)
+      return
+    }
+    setBusy(true)
+    setMessage('')
+    try {
+      const { data: sess } = await supabase.auth.getSession()
+      const jwt = sess.session?.access_token
+      if (!jwt) {
+        setMessage('Session expired. Please sign in again.')
+        return
+      }
+      const res = await fetch(`${apiBase}/api/admin/delete-member`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+        body: JSON.stringify({
+          member_uuid: deleteTarget.id,
+          member_id: deleteTarget.member_id,
+          confirm_member_id: deleteConfirmText.trim().toUpperCase(),
+        }),
+      })
+      const payload = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+        retired_member_id?: string
+        auth_deleted?: boolean
+        steps?: Record<string, string>
+      }
+      if (!res.ok) {
+        setMessage(`Delete failed: ${payload.error ?? 'Unknown error'}`)
+      } else {
+        setMessage(
+          `Permanently deleted ${payload.retired_member_id}. Auth user: ${payload.steps?.auth_user ?? (payload.auth_deleted ? 'deleted' : 'check manually')}. QR revoked & ID retired.`,
+        )
+        setDeleteTarget(null)
+        setDeleteConfirmText('')
+        await loadAll()
+      }
+    } catch {
+      setMessage('Could not reach Worker API.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function rotateQr(memberUuid: string) {
     if (!apiBase || !supabase) {
       setMessage('Configure VITE_API_URL to rotate hashed QR tokens via the Cloudflare Worker.')
@@ -333,6 +398,14 @@ export function AdminConsole() {
               </button>
             )
           })}
+          <button
+            type="button"
+            className="eco-nav-btn eco-nav-logout"
+            onClick={() => void handleAdminLogout()}
+          >
+            <LogOut size={15} />
+            <span>Admin Logout</span>
+          </button>
         </aside>
 
         <section className="ecosystem-main">
@@ -462,6 +535,24 @@ export function AdminConsole() {
                     <button type="button" className="text-button" onClick={() => m.id && void rotateQr(m.id)}>
                       Rotate QR
                     </button>
+                    {isProtectedFounder(m) ? (
+                      <span style={{ fontSize: 10, fontFamily: 'var(--mono)', color: '#3cd89f', letterSpacing: '0.08em' }}>
+                        PROTECTED
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="text-button"
+                        style={{ color: '#ff5a6d', borderBottomColor: 'rgba(255,31,56,0.5)' }}
+                        onClick={() => {
+                          setDeleteTarget(m)
+                          setDeleteConfirmText('')
+                          setMessage('')
+                        }}
+                      >
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    )}
                   </div>
                 ))
               ) : (
@@ -676,6 +767,66 @@ export function AdminConsole() {
           )}
         </section>
       </div>
+
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm permanent member deletion"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 150,
+            background: 'rgba(2,4,9,0.82)',
+            backdropFilter: 'blur(8px)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: 16,
+          }}
+        >
+          <div className="eco-card" style={{ width: 'min(480px, 100%)', borderColor: '#ff1f38' }}>
+            <span className="panel-label" style={{ color: '#ff5a6d' }}>
+              PERMANENT MEMBER DELETION
+            </span>
+            <h2 style={{ margin: '0 0 10px', fontFamily: 'var(--display)', fontSize: 22 }}>
+              Delete {deleteTarget.full_name}?
+            </h2>
+            <p className="dashboard-muted" style={{ marginBottom: 14 }}>
+              This permanently removes <b>{deleteTarget.full_name}</b> (<b>{deleteTarget.member_id}</b>), revokes all QR tokens immediately, deletes related records and the linked Auth user, and permanently retires the Member ID. This cannot be undone.
+            </p>
+            <label className="form-field" style={{ marginBottom: 16 }}>
+              <span>Type <b>{deleteTarget.member_id}</b> to confirm</span>
+              <input
+                value={deleteConfirmText}
+                onChange={e => setDeleteConfirmText(e.target.value)}
+                placeholder={deleteTarget.member_id}
+                autoComplete="off"
+              />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="button button-small button-outline"
+                disabled={busy}
+                onClick={() => {
+                  setDeleteTarget(null)
+                  setDeleteConfirmText('')
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button-small button-red"
+                disabled={busy || deleteConfirmText.trim().toUpperCase() !== deleteTarget.member_id.toUpperCase()}
+                onClick={() => void confirmDeleteMember()}
+              >
+                {busy ? 'Deleting…' : 'Delete Permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -1242,6 +1242,126 @@ export default {
       )
     }
 
+    // FOUNDER-ONLY: Permanently delete a member, revoke QR tokens immediately, remove related
+    // records and linked Supabase Auth user, and write a minimal anonymized audit record.
+    // STRICTLY protects the Founder account from deletion at the backend level.
+    if (request.method === 'POST' && path === '/api/admin/delete-member') {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'])
+      if (missing.length) {
+        return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
+      }
+      const founder = await requireFounder(request, env, origin)
+      if (founder instanceof Response) return founder
+
+      const body = (await request.json().catch(() => ({}))) as { member_uuid?: string; member_id?: string; confirm_member_id?: string }
+      const memberUuid = String(body.member_uuid ?? '').trim()
+      const memberIdInput = String(body.member_id ?? '').trim().toUpperCase()
+      const confirmId = String(body.confirm_member_id ?? '').trim().toUpperCase()
+      if (!memberUuid && !memberIdInput) {
+        return json({ error: 'Provide member_uuid or member_id.' }, 400, origin)
+      }
+
+      const filter = memberUuid
+        ? `id=eq.${encodeURIComponent(memberUuid)}`
+        : `member_id=eq.${encodeURIComponent(memberIdInput)}`
+      const findRes = await sbRest(env, `/rest/v1/members?${filter}&select=id,member_id,email,user_id&limit=1`)
+      if (!findRes.ok) return json({ error: 'Failed to load member record.' }, 500, origin)
+      const rows = (await findRes.json()) as Array<{ id: string; member_id: string; email?: string | null; user_id?: string | null }>
+      const target = rows[0]
+      if (!target) return json({ error: 'Member not found.' }, 404, origin)
+
+      if (confirmId && confirmId !== target.member_id.toUpperCase()) {
+        return json({ error: 'Confirmation Member ID does not match.' }, 400, origin)
+      }
+
+      // Hard server-side Founder protection (never allow deleting Founder or any admin account)
+      const founderEmail = (env.FOUNDER_ALLOWED_EMAIL ?? 'uttakaladeba.codes@gmail.com').trim().toLowerCase()
+      const targetEmail = (target.email ?? '').trim().toLowerCase()
+      if (
+        target.member_id.toUpperCase() === 'SLC-F001' ||
+        (targetEmail && targetEmail === founderEmail) ||
+        (target.user_id && target.user_id === founder.uid)
+      ) {
+        return json({ error: 'Protected Founder account cannot be deleted.' }, 403, origin)
+      }
+
+      if (target.user_id) {
+        const profRes = await sbRest(env, `/rest/v1/profiles?id=eq.${encodeURIComponent(target.user_id)}&select=role&limit=1`)
+        if (profRes.ok) {
+          const profRows = (await profRes.json()) as Array<{ role?: string }>
+          if (profRows[0]?.role === 'admin') {
+            return json({ error: 'Protected administrator account cannot be deleted.' }, 403, origin)
+          }
+        }
+      }
+
+      const steps: Record<string, string> = {}
+
+      // 1. Revoke QR tokens immediately before cascading deletes
+      const revRes = await sbRest(env, `/rest/v1/verification_tokens?member_uuid=eq.${encodeURIComponent(target.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: false, rotated_at: new Date().toISOString() }),
+      })
+      steps.qr_revoked = revRes.ok ? 'ok' : `http_${revRes.status}`
+
+      // 2. Delete matching invitations (so no stale pending invite remains)
+      const invDelRes = await sbRest(env, `/rest/v1/member_invitations?member_id=eq.${encodeURIComponent(target.member_id)}`, {
+        method: 'DELETE',
+      })
+      steps.invitations = invDelRes.ok ? 'ok' : `http_${invDelRes.status}`
+
+      // 3. Delete public.members (cascades member_profiles, id_cards, certificates,
+      //    event_attendance, notifications, profile_change_requests, verification_records,
+      //    verification_tokens, project_members, member_departments)
+      const memDelRes = await sbRest(env, `/rest/v1/members?id=eq.${encodeURIComponent(target.id)}`, {
+        method: 'DELETE',
+      })
+      if (!memDelRes.ok) {
+        const errText = await memDelRes.text()
+        return json({ error: 'Failed to delete member record.', detail: errText.slice(0, 200), steps }, 500, origin)
+      }
+      steps.member_record = 'deleted'
+
+      // 4. Delete corresponding Supabase Auth user (never touches Founder)
+      let authDeleted = false
+      if (target.user_id) {
+        const authDelRes = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/admin/users/${encodeURIComponent(target.user_id)}`, {
+          method: 'DELETE',
+          headers: {
+            apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          },
+        })
+        authDeleted = authDelRes.ok || authDelRes.status === 404
+        steps.auth_user = authDelRes.ok ? 'deleted' : authDelRes.status === 404 ? 'not_found' : `http_${authDelRes.status}`
+      } else {
+        steps.auth_user = 'none_linked'
+      }
+
+      // 5. Minimal anonymized audit log (NO deleted personal data stored)
+      await sbRest(env, '/rest/v1/audit_logs', {
+        method: 'POST',
+        body: JSON.stringify({
+          actor_id: founder.uid,
+          action: 'member_permanently_deleted',
+          entity_type: 'member',
+          entity_id: target.member_id,
+          details: { retired_member_id: target.member_id, auth_deleted: authDeleted },
+        }),
+      }).catch(() => null)
+
+      return json(
+        {
+          ok: true,
+          retired_member_id: target.member_id,
+          auth_deleted: authDeleted,
+          steps,
+        },
+        200,
+        origin,
+      )
+    }
+
     // FOUNDER-ONLY: Rotate QR token & send welcome/status email
     if (request.method === 'POST' && path === '/api/admin/rotate-qr') {
       const founder = await requireFounder(request, env, origin)
