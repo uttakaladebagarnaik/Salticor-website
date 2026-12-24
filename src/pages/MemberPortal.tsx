@@ -279,13 +279,16 @@ export function MemberPortal() {
                 <div className="eco-card">
                   <span className="panel-label">DIGITAL &amp; PRINT-READY CR80 MEMBERSHIP CARD</span>
                   <IdCardStudio
+                    readOnly
                     member={{
                       member_id: member.member_id,
                       full_name: member.full_name,
                       designation: member.designation,
                       department: member.department,
+                      institution: member.institution,
                       avatar_url: member.avatar_url,
                       issue_date: member.joined_at,
+                      member_since: member.joined_at ? member.joined_at.slice(0, 4) : undefined,
                       verify_url: verifyUrl,
                       status: member.status,
                     }}
