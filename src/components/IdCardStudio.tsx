@@ -637,10 +637,10 @@ export function IdCardStudio({
         return
       }
       const publicUrl = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(objectPath).data.publicUrl
-      const { error: dbErr } = await supabase
-        .from('members')
-        .update({ avatar_url: publicUrl })
-        .eq('member_id', member.member_id)
+      const { error: dbErr } = await supabase.rpc('admin_set_member_avatar', {
+        p_member_id: member.member_id,
+        p_avatar_url: publicUrl,
+      })
       if (dbErr) {
         setSaveError(`Photo uploaded to Storage, but saving URL to member record failed: ${dbErr.message}`)
         return
