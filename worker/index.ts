@@ -45,10 +45,25 @@ function buildInviteRedirectUrl(
 }
 
 // Lightweight per-isolate rate limiter (mitigates brute-force login & recovery abuse).
+// LIMITATION: In-memory Map resets on Worker cold starts and is not shared across
+// Cloudflare edge PoPs. For international production scale, layer Cloudflare WAF
+// Rate Limiting Rules and/or Turnstile in front of /api/auth/* and /api/verify*.
 const rateLimitBuckets = new Map<string, number[]>()
+const MAX_RATE_LIMIT_KEYS = 5000
 
 function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
   const now = Date.now()
+  if (rateLimitBuckets.size >= MAX_RATE_LIMIT_KEYS) {
+    for (const [bucketKey, timestamps] of rateLimitBuckets.entries()) {
+      const active = timestamps.filter(ts => now - ts < windowMs)
+      if (!active.length) rateLimitBuckets.delete(bucketKey)
+      else rateLimitBuckets.set(bucketKey, active)
+    }
+    if (rateLimitBuckets.size >= MAX_RATE_LIMIT_KEYS) {
+      const oldestKey = rateLimitBuckets.keys().next().value
+      if (oldestKey) rateLimitBuckets.delete(oldestKey)
+    }
+  }
   const recent = (rateLimitBuckets.get(key) ?? []).filter(ts => now - ts < windowMs)
   if (recent.length >= maxRequests) {
     rateLimitBuckets.set(key, recent)
@@ -81,18 +96,36 @@ function resolveEmailProvider(env: Env): 'supabase' | 'resend' {
   return 'supabase'
 }
 
-const CORS_HEADERS = (origin: string | null) => ({
-  'Access-Control-Allow-Origin': origin ?? '*',
+const ALLOWED_DEV_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173'])
+const MAX_JSON_BODY_BYTES = 64 * 1024
+
+function resolveAllowedOrigin(origin: string | null, env: Env): string | null {
+  if (!origin) return null
+  const normalized = origin.trim().replace(/\/+$/, '')
+  const prodOrigin = resolveSiteUrl(env)
+  if (normalized === prodOrigin || normalized === DEFAULT_PRODUCTION_SITE_URL || ALLOWED_DEV_ORIGINS.has(normalized)) {
+    return normalized
+  }
+  return null
+}
+
+const SECURITY_HEADERS = (allowedOrigin: string | null) => ({
+  ...(allowedOrigin ? { 'Access-Control-Allow-Origin': allowedOrigin, Vary: 'Origin' } : {}),
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type,Authorization',
-  'Cache-Control': 'no-store',
+  'Cache-Control': 'no-store, private',
+  Pragma: 'no-cache',
   'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
 })
 
-function json(data: unknown, status = 200, origin: string | null = null) {
+function json(data: unknown, status = 200, allowedOrigin: string | null = null) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json', ...CORS_HEADERS(origin) },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS(allowedOrigin) },
   })
 }
 
@@ -219,8 +252,22 @@ async function sendResendEmail(
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const origin = request.headers.get('Origin')
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS(origin) })
+    const requestOrigin = request.headers.get('Origin')
+    const origin = resolveAllowedOrigin(requestOrigin, env)
+    if (request.method === 'OPTIONS') {
+      if (requestOrigin && !origin) {
+        return new Response(null, { status: 403, headers: SECURITY_HEADERS(null) })
+      }
+      return new Response(null, { status: 204, headers: SECURITY_HEADERS(origin) })
+    }
+
+    // Enforce strict request body size limit on POST routes (mitigates DoS payloads)
+    if (request.method === 'POST') {
+      const contentLength = Number(request.headers.get('Content-Length') ?? '0')
+      if (contentLength > MAX_JSON_BODY_BYTES) {
+        return json({ error: 'Request payload too large.' }, 413, origin)
+      }
+    }
 
     const url = new URL(request.url)
     const path = url.pathname
@@ -390,6 +437,43 @@ export default {
       const email = String(body.email ?? '').trim().toLowerCase()
       const fullName = String(body.full_name ?? '').trim()
       if (!email || !fullName) return json({ error: 'Full name and email are required.' }, 400, origin)
+
+      // Duplicate prevention BEFORE allocating any new permanent Member ID
+      const existingMemberCheck = await sbRest(
+        env,
+        `/rest/v1/members?email=eq.${encodeURIComponent(email)}&select=member_id,status&limit=1`,
+      )
+      if (existingMemberCheck.ok) {
+        const existingRows = (await existingMemberCheck.json()) as Array<{ member_id: string; status: string }>
+        if (existingRows[0]) {
+          return json(
+            {
+              error: `Member already exists for this email (${existingRows[0].member_id}, status: ${existingRows[0].status}). Reuse or reconcile the existing record instead of creating a duplicate.`,
+              existing_member_id: existingRows[0].member_id,
+            },
+            409,
+            origin,
+          )
+        }
+      }
+
+      const existingInviteCheck = await sbRest(
+        env,
+        `/rest/v1/member_invitations?email=eq.${encodeURIComponent(email)}&state=in.(pending,email_verified)&select=member_id,state&limit=1`,
+      )
+      if (existingInviteCheck.ok) {
+        const invRows = (await existingInviteCheck.json()) as Array<{ member_id: string; state: string }>
+        if (invRows[0]) {
+          return json(
+            {
+              error: `An active invitation already exists for this email (${invRows[0].member_id}, state: ${invRows[0].state}). Use Resend Invite instead of creating a duplicate.`,
+              existing_member_id: invRows[0].member_id,
+            },
+            409,
+            origin,
+          )
+        }
+      }
 
       const idRes = await sbRest(env, '/rest/v1/rpc/generate_permanent_member_id', {
         method: 'POST',
@@ -909,15 +993,27 @@ export default {
       if (String(inv.state) === 'revoked') return json({ error: 'Revoked invitation cannot be reconciled.' }, 409, origin)
 
       const email = String(inv.email).trim().toLowerCase()
-      const usersRes = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/admin/users?per_page=200`, {
-        headers: {
-          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-        },
-      })
-      if (!usersRes.ok) return json({ error: 'Failed to inspect Supabase Auth users.' }, 502, origin)
-      const usersPayload = (await usersRes.json()) as { users?: Array<{ id: string; email?: string; email_confirmed_at?: string | null; user_metadata?: Record<string, unknown> }> }
-      const matchedUser = (usersPayload.users ?? []).find(u => u.email?.toLowerCase() === email)
+      // Paginate through Supabase Auth users (handles > 200 accounts safely)
+      let matchedUser: { id: string; email?: string; email_confirmed_at?: string | null; user_metadata?: Record<string, unknown> } | undefined
+      const perPage = 200
+      for (let page = 1; page <= 25; page++) {
+        const usersRes = await fetch(
+          `${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/admin/users?page=${page}&per_page=${perPage}`,
+          {
+            headers: {
+              apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+              Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+            },
+          },
+        )
+        if (!usersRes.ok) return json({ error: 'Failed to inspect Supabase Auth users.' }, 502, origin)
+        const usersPayload = (await usersRes.json()) as {
+          users?: Array<{ id: string; email?: string; email_confirmed_at?: string | null; user_metadata?: Record<string, unknown> }>
+        }
+        const batch = usersPayload.users ?? []
+        matchedUser = batch.find(u => u.email?.toLowerCase() === email)
+        if (matchedUser || batch.length < perPage) break
+      }
       if (!matchedUser) return json({ error: 'No Supabase Auth user found for this invited email.' }, 404, origin)
       if (!matchedUser.email_confirmed_at) return json({ error: 'Auth user exists, but email is not confirmed yet.' }, 409, origin)
 
@@ -969,11 +1065,15 @@ export default {
 
     // INVITED MEMBER: Verify email OTP (rate-limited, expiring, bound to exact email)
     if (request.method === 'POST' && path === '/api/auth/verify-otp') {
-      const body = (await request.json()) as { token?: string; email?: string; otp?: string }
+      const body = (await request.json().catch(() => ({}))) as { token?: string; email?: string; otp?: string }
       const token = String(body.token ?? '').trim()
       const email = String(body.email ?? '').trim().toLowerCase()
       const otp = String(body.otp ?? '').trim()
       if (!token || !email || !/^\d{6}$/.test(otp)) return json({ error: 'Valid invitation token, email and 6-digit OTP required.' }, 400, origin)
+
+      if (!checkRateLimit(`otp:${getClientKey(request, email)}`, 10, 15 * 60 * 1000)) {
+        return json({ error: 'Too many verification attempts. Please wait before trying again.' }, 429, origin)
+      }
 
       const tokenHash = await sha256Hex(token)
       const invRes = await sbRest(
@@ -1006,11 +1106,15 @@ export default {
 
     // INVITED MEMBER: Set password after email OTP verification
     if (request.method === 'POST' && path === '/api/auth/set-password') {
-      const body = (await request.json()) as { token?: string; email?: string; password?: string }
+      const body = (await request.json().catch(() => ({}))) as { token?: string; email?: string; password?: string }
       const token = String(body.token ?? '').trim()
       const email = String(body.email ?? '').trim().toLowerCase()
       const password = String(body.password ?? '')
       if (!token || !email || password.length < 10) return json({ error: 'Password must be at least 10 characters.' }, 400, origin)
+
+      if (!checkRateLimit(`setpwd:${getClientKey(request, email)}`, 8, 15 * 60 * 1000)) {
+        return json({ error: 'Too many attempts. Please wait before trying again.' }, 429, origin)
+      }
 
       const tokenHash = await sha256Hex(token)
       const invRes = await sbRest(
@@ -1034,7 +1138,7 @@ export default {
       const created = (await createUserRes.json()) as { id: string }
 
       // Create member record in PENDING_APPROVAL state (Founder approval remains separate!)
-      await sbRest(env, '/rest/v1/members', {
+      const memberIns = await sbRest(env, '/rest/v1/members', {
         method: 'POST',
         body: JSON.stringify({
           user_id: created.id,
@@ -1051,6 +1155,16 @@ export default {
           is_public: false,
         }),
       })
+      if (!memberIns.ok) {
+        const errText = await memberIns.text()
+        if (!/duplicate|unique/i.test(errText)) {
+          return json(
+            { error: 'Account created, but member profile could not be saved. Contact the Founder to reconcile.' },
+            500,
+            origin,
+          )
+        }
+      }
 
       await sbRest(env, `/rest/v1/member_invitations?id=eq.${inv.id}`, {
         method: 'PATCH',
@@ -1364,10 +1478,12 @@ export default {
 
     // FOUNDER-ONLY: Rotate QR token & send welcome/status email
     if (request.method === 'POST' && path === '/api/admin/rotate-qr') {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SITE_URL'])
+      if (missing.length) return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
       const founder = await requireFounder(request, env, origin)
       if (founder instanceof Response) return founder
 
-      const body = (await request.json()) as { member_uuid?: string }
+      const body = (await request.json().catch(() => ({}))) as { member_uuid?: string }
       if (!body.member_uuid) return json({ error: 'member_uuid is required' }, 400, origin)
 
       await sbRest(env, `/rest/v1/verification_tokens?member_uuid=eq.${encodeURIComponent(body.member_uuid)}`, {
@@ -1387,10 +1503,11 @@ export default {
         }),
       })
 
+      const safeSiteUrl = resolveSiteUrl(env)
       return json(
         {
           ok: true,
-          verify_url: `${env.SITE_URL.replace(/\/$/, '')}/verify/${rawToken}`,
+          verify_url: `${safeSiteUrl}/verify/${rawToken}`,
         },
         200,
         origin,
@@ -1399,21 +1516,24 @@ export default {
 
     // FOUNDER-ONLY: Send / resend Welcome Email
     if (request.method === 'POST' && path === '/api/admin/resend-welcome') {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SITE_URL'])
+      if (missing.length) return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
       const founder = await requireFounder(request, env, origin)
       if (founder instanceof Response) return founder
 
-      const body = (await request.json()) as { email?: string; full_name?: string; member_id?: string; designation?: string; department?: string; verify_url?: string }
+      const body = (await request.json().catch(() => ({}))) as { email?: string; full_name?: string; member_id?: string; designation?: string; department?: string; verify_url?: string }
       if (!body.email || !body.member_id || !body.full_name) return json({ error: 'Missing required member fields' }, 400, origin)
 
+      const safeSiteUrl = resolveSiteUrl(env)
       const mail = welcomeActiveEmail({
         fullName: body.full_name,
         memberId: body.member_id,
         designation: body.designation ?? 'Member',
         department: body.department ?? 'SALTICOR',
-        profileUrl: `${env.SITE_URL.replace(/\/$/, '')}/members/${encodeURIComponent(body.member_id)}`,
-        verifyUrl: body.verify_url ?? `${env.SITE_URL.replace(/\/$/, '')}/verify`,
-        portalUrl: `${env.SITE_URL.replace(/\/$/, '')}/portal`,
-        siteUrl: env.SITE_URL,
+        profileUrl: `${safeSiteUrl}/members/${encodeURIComponent(body.member_id)}`,
+        verifyUrl: body.verify_url ?? `${safeSiteUrl}/verify`,
+        portalUrl: `${safeSiteUrl}/portal`,
+        siteUrl: safeSiteUrl,
       })
       const emailResult = await sendResendEmail(env, {
         to: body.email,
@@ -1427,18 +1547,21 @@ export default {
 
     // FOUNDER-ONLY: Send status update email (Suspended / Revoked / Active)
     if (request.method === 'POST' && path === '/api/admin/status-email') {
+      const missing = missingEnvKeys(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SITE_URL'])
+      if (missing.length) return json({ error: `Worker missing required secrets: ${missing.join(', ')}` }, 503, origin)
       const founder = await requireFounder(request, env, origin)
       if (founder instanceof Response) return founder
 
-      const body = (await request.json()) as { email?: string; full_name?: string; member_id?: string; status?: 'ACTIVE' | 'SUSPENDED' | 'REVOKED'; reason?: string }
+      const body = (await request.json().catch(() => ({}))) as { email?: string; full_name?: string; member_id?: string; status?: 'ACTIVE' | 'SUSPENDED' | 'REVOKED'; reason?: string }
       if (!body.email || !body.member_id || !body.status) return json({ error: 'Missing fields' }, 400, origin)
 
+      const safeSiteUrl = resolveSiteUrl(env)
       const mail = statusChangeEmail({
         fullName: body.full_name ?? 'Member',
         memberId: body.member_id,
         newStatus: body.status,
         reason: body.reason,
-        siteUrl: env.SITE_URL,
+        siteUrl: safeSiteUrl,
       })
       const emailResult = await sendResendEmail(env, {
         to: body.email,

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { jsPDF } from 'jspdf'
 import QRCode from 'qrcode'
 import { Check, Download, Eraser, Image as ImageIcon, Printer, RotateCw, Save, ShieldCheck, Upload } from 'lucide-react'
 import { supabase } from '../supabase'
@@ -694,6 +693,7 @@ export function IdCardStudio({
     await renderBack(backRef.current)
     const frontImg = frontRef.current.toDataURL('image/png', 1.0)
     const backImg = backRef.current.toDataURL('image/png', 1.0)
+    const { jsPDF } = await import('jspdf')
     if (mode === 'digital_pdf') {
       const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [CR80_W_MM, CR80_H_MM] })
       pdf.addImage(frontImg, 'PNG', 0, 0, CR80_W_MM, CR80_H_MM)

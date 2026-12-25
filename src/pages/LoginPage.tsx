@@ -4,10 +4,12 @@ import { ArrowRight, Check, Eye, EyeOff, LockKeyhole } from 'lucide-react'
 import { useAuth } from '../auth'
 import { siteUrl, supabase } from '../supabase'
 
-export function LoginPage() {
+import { getApiBase } from '../lib/api'
+
+export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | 'forgot' }) {
   const { user, role } = useAuth()
   const navigate = useNavigate()
-  const [mode, setMode] = useState<'login' | 'forgot'>('login')
+  const [mode, setMode] = useState<'login' | 'forgot'>(initialMode)
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -15,9 +17,7 @@ export function LoginPage() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const rawApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim()
-  const isProdHost = typeof window !== 'undefined' && window.location.hostname === 'salticor-website.uttakaladeba-codes.workers.dev'
-  const apiBase = (rawApiUrl || (isProdHost ? 'https://salticor-api.uttakaladeba-codes.workers.dev' : '')).replace(/\/+$/, '')
+  const apiBase = getApiBase()
 
   const missingFrontendVars = [
     !import.meta.env.VITE_SUPABASE_URL ? 'VITE_SUPABASE_URL' : null,

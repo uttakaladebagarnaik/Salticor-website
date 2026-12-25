@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
@@ -31,8 +31,8 @@ import { corePrinciples, departmentsList, heroDomainHighlights, milestoneTracks 
 import { BootLoader, CyberReveal, ScrollProgressBar, TiltCard, WebParticlesCanvas } from './components/CyberFX'
 import { VerifyPage } from './pages/VerifyPage'
 import { InviteAcceptPage } from './pages/InviteAcceptPage'
-import { MemberPortal } from './pages/MemberPortal'
-import { AdminConsole } from './pages/AdminConsole'
+const MemberPortal = lazy(() => import('./pages/MemberPortal').then(m => ({ default: m.MemberPortal })))
+const AdminConsole = lazy(() => import('./pages/AdminConsole').then(m => ({ default: m.AdminConsole })))
 import { LoginPage } from './pages/LoginPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 
@@ -125,8 +125,8 @@ function Header() {
               Verify Member ID
               <ShieldCheck size={14} />
             </Link>
-            <Link to={user ? (role === 'admin' ? '/admin' : '/dashboard') : '/login'}>
-              {user ? 'Open Dashboard' : 'Member Login'}
+            <Link to={user ? (role === 'admin' ? '/admin' : '/portal') : '/login'}>
+              {user ? (role === 'admin' ? 'Admin Console' : 'Member Portal') : 'Member Login'}
               <LockKeyhole size={14} />
             </Link>
             <Link to="/join">
@@ -334,7 +334,8 @@ function usePublicDirectory() {
           .filter(row => typeof row.member_id === 'string')
           .map(row => {
             const id = String(row.member_id)
-            const fallback = foundingMembers.find(f => f.id === id)
+            const rowName = String(row.full_name ?? '').trim().toLowerCase()
+            const fallback = foundingMembers.find(f => f.id === id || f.name.trim().toLowerCase() === rowName)
             return {
               id,
               name: String(row.full_name ?? fallback?.name ?? 'SALTICOR Member'),
@@ -355,10 +356,19 @@ function usePublicDirectory() {
   }, [])
   return useMemo(() => {
     if (!dbMembers.length) return foundingMembers
-    const byId = new Map(dbMembers.map(m => [m.id, m]))
+    const usedDbIds = new Set<string>()
     const merged: PublicMember[] = []
-    for (const f of foundingMembers) { merged.push(byId.get(f.id) ?? f); byId.delete(f.id) }
-    for (const extra of byId.values()) merged.push(extra)
+    for (const f of foundingMembers) {
+      const match = dbMembers.find(m => m.id === f.id || m.name.trim().toLowerCase() === f.name.trim().toLowerCase())
+      if (match) {
+        if (!usedDbIds.has(match.id)) { merged.push(match); usedDbIds.add(match.id) }
+      } else {
+        merged.push(f)
+      }
+    }
+    for (const extra of dbMembers) {
+      if (!usedDbIds.has(extra.id)) { merged.push(extra); usedDbIds.add(extra.id) }
+    }
     return merged
   }, [dbMembers])
 }
@@ -1544,7 +1554,7 @@ function DashboardGate({ admin = false }: { admin?: boolean }) {
       </div>
     )
   }
-  return admin ? <AdminConsole /> : <MemberPortal />
+  return <Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading workspace…</div></div>}>{admin ? <AdminConsole /> : <MemberPortal />}</Suspense>
 }
 
 function NotFound() {
@@ -1588,7 +1598,7 @@ export default function App() {
         <Route path="/contact" element={<Contact />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/forgot-password" element={<LoginPage />} />
+        <Route path="/forgot-password" element={<LoginPage initialMode="forgot" />} />
         <Route path="/admin" element={<DashboardGate admin />} />
         <Route path="/portal" element={<DashboardGate />} />
         <Route path="/dashboard" element={<DashboardGate />} />

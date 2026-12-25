@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { AlertTriangle, ArrowRight, ArrowUpRight, Check, LockKeyhole, Search, ShieldAlert, ShieldCheck, Users, X } from 'lucide-react'
 import { SpiderMark } from '../brand'
 import { supabase } from '../supabase'
+import { getApiBase } from '../lib/api'
 
 type PublicVerificationProfile = {
   member_id: string
@@ -42,7 +43,7 @@ export function VerifyPage() {
     const isMemberId = /^SLC-[A-Z0-9-]+$/i.test(trimmed)
 
     const runLookup = async (): Promise<VerifyState> => {
-      const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
+      const apiBase = getApiBase()
 
       // Primary path: Cloudflare Worker backend API (supports both Manual Member ID & QR Token)
       if (apiBase) {

@@ -1,0 +1,39 @@
+name: Security & Build CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (locked)
+        run: npm ci
+
+      - name: Dependency vulnerability audit
+        run: npm audit --audit-level=high
+
+      - name: Secret leak check on frontend bundle source
+        run: |
+          if grep -rnE "eyJ[A-Za-z0-9_-]{30,}|re_[A-Za-z0-9]{20,}|SUPABASE_SERVICE_ROLE_KEY\s*=\s*['\"][^'\"]+['\"]" src/ public/; then
+            echo "Potential hardcoded secret detected!"
+            exit 1
+          fi
+
+      - name: TypeScript & production build
+        run: npm run build
+
+      - name: Cloudflare Worker dry-run check
+        run: npx wrangler deploy --dry-run --config worker/wrangler.worker.toml

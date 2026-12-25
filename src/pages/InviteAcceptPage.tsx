@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Check, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { supabase } from '../supabase'
+import { getApiBase } from '../lib/api'
 
 export function InviteAcceptPage() {
   const [params] = useSearchParams()
@@ -16,7 +17,7 @@ export function InviteAcceptPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
+  const apiBase = getApiBase()
 
   // If the invited member clicked the Supabase Auth invite link directly,
   // detect the verified session (initial load or hash/PKCE callback) and advance
