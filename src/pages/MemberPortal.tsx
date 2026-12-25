@@ -285,6 +285,7 @@ export function MemberPortal() {
                       full_name: member.full_name,
                       designation: member.designation,
                       department: member.department,
+                      skills: member.skills,
                       institution: member.institution,
                       avatar_url: member.avatar_url,
                       issue_date: member.joined_at,

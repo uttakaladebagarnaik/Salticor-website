@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { Link, NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowRight,
@@ -33,6 +33,8 @@ import { VerifyPage } from './pages/VerifyPage'
 import { InviteAcceptPage } from './pages/InviteAcceptPage'
 const MemberPortal = lazy(() => import('./pages/MemberPortal').then(m => ({ default: m.MemberPortal })))
 const AdminConsole = lazy(() => import('./pages/AdminConsole').then(m => ({ default: m.AdminConsole })))
+const MemberPortfolioPage = lazy(() => import('./pages/MemberPortfolioPage').then(m => ({ default: m.MemberPortfolioPage })))
+const FounderProfilePage = lazy(() => import('./pages/FounderProfilePage').then(m => ({ default: m.FounderProfilePage })))
 import { LoginPage } from './pages/LoginPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 
@@ -300,7 +302,7 @@ function ServiceNotice() {
 function MemberCard({ member, isLead = false }: { member: PublicMember; isLead?: boolean }) {
   return (
     <TiltCard className={`cyber-member-card${isLead ? ' member-lead' : ''}`}>
-      <Link to={`/members/${member.id}`} className="member-card-link" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <Link to={({ 'SLC-F001': '/leadership/uttakaladeba-garnaik', 'SLC-F002': '/team/tejasmita', 'SLC-F003': '/team/ashirbada-barik', 'SLC-F004': '/team/pratyush-swain' } as Record<string, string>)[member.id] ?? `/portfolio/${member.id}`} className="member-card-link" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
         <div className="member-portrait-wrap">
           <img src={member.photo} alt={member.name} loading="lazy" />
           {isLead && <span className="member-portrait-lead">FOUNDER</span>}
@@ -309,8 +311,15 @@ function MemberCard({ member, isLead = false }: { member: PublicMember; isLead?:
           <h3>{member.name}</h3>
           <p className="member-card-role">{member.designation}</p>
           <p className="member-card-tagline">{member.tagline}</p>
+          {member.interests.length > 0 && (
+            <div className="skill-tags" style={{ marginTop: 10 }}>
+              {member.interests.slice(0, 3).map(s => (
+                <span key={s}>{s}</span>
+              ))}
+            </div>
+          )}
           <div className="member-card-foot">
-            <span>VIEW PROFILE</span>
+            <span>View Full Portfolio</span>
             <ArrowUpRight size={14} />
           </div>
         </div>
@@ -513,6 +522,8 @@ function Home() {
                   <ButtonLink to="/about" kind="red">
                     Know More <ArrowRight size={15} />
                   </ButtonLink>
+                  <ButtonLink to="/leadership/uttakaladeba-garnaik" kind="outline">
+                    Explore Founder Profile <ArrowUpRight size={15} />\n                  </ButtonLink>
                 </div>
               </div>
               <div className="about-hex-stage">
@@ -561,9 +572,9 @@ function Home() {
         <div className="wrap">
           <CyberReveal>
             <SectionHead
-              label="TEAM"
-              title={<>Our <span>Team</span></>}
-              copy="The founding minds building SALTICOR. Every profile uses real supplied biographies and portraits — ready to scale seamlessly as new members join."
+              label="THE FOUR MINDS"
+              title={<>THE FOUR <span>MINDS</span></>}
+              copy="One Web. Zero Limits. Explore each core member’s verified biography, technical focus and full portfolio."
               action={
                 <ButtonLink to="/members" kind="outline">
                   Full Directory <ArrowRight size={15} />
@@ -827,8 +838,8 @@ function Leadership() {
           <p>{founder.tagline}</p>
           {founder.philosophy && <blockquote className="member-philosophy">“{founder.philosophy}”</blockquote>}
           <div style={{ marginTop: 26 }}>
-            <ButtonLink to={`/members/${founder.id}`} kind="red">
-              View Full Profile <ArrowUpRight size={15} />
+            <ButtonLink to="/leadership/uttakaladeba-garnaik" kind="red">
+              Explore Founder Profile <ArrowUpRight size={15} />
             </ButtonLink>
           </div>
         </div>
@@ -935,6 +946,9 @@ function Members() {
             ))}
           </select>
         </label>
+        <Link to="/leadership/uttakaladeba-garnaik" className="verify-shortcut">
+          <Users size={15} /> Explore Founder Profile
+        </Link>
         <Link to="/verify" className="verify-shortcut">
           <ShieldCheck size={15} /> Verify ID
         </Link>
@@ -957,99 +971,7 @@ function Members() {
 }
 
 function MemberProfile() {
-  const { id = '' } = useParams()
-  const members = usePublicDirectory()
-  const member = members.find(m => m.id === id)
-  if (!member) {
-    return (
-      <div className="content-page wrap">
-        <PageTitle
-          eyebrow="Member profile"
-          title={
-            <>
-              Profile not
-              <br />
-              <span>public yet.</span>
-            </>
-          }
-          copy="We couldn’t find an approved public profile for this member ID."
-        />
-        <div className="profile-not-found">
-          <ShieldCheck size={22} color="#e5ad52" />
-          <div style={{ flex: 1 }}>
-            <b>No public profile found</b>
-            <p style={{ margin: '4px 0 0', fontSize: 13, color: '#8d99ad' }}>
-              Membership details are only displayed after administrator approval.
-            </p>
-          </div>
-          <ButtonLink to="/members" kind="red">
-            Back to Team <ArrowRight size={15} />
-          </ButtonLink>
-        </div>
-      </div>
-    )
-  }
-  return (
-    <div className="content-page wrap">
-      <div className="member-profile-hero">
-        <img src={member.photo} alt={member.name} />
-        <div>
-          <Eyebrow>{member.id} · SALTICOR MEMBER</Eyebrow>
-          <h1>{member.name}</h1>
-          <h2>{member.designation}</h2>
-          <p>{member.tagline}</p>
-          <div className="hero-actions" style={{ marginTop: 0 }}>
-            <ButtonLink to="/members" kind="blue">
-              Back to Directory <ArrowRight size={15} />
-            </ButtonLink>
-            <ButtonLink to="/verify" kind="outline">
-              Verify Credential <ShieldCheck size={15} />
-            </ButtonLink>
-          </div>
-        </div>
-      </div>
-      <div className="profile-detail-grid">
-        <div className="profile-panel">
-          <span className="panel-label">BIOGRAPHY</span>
-          <p>{member.bio}</p>
-          <span className="panel-label">AREAS OF INTEREST</span>
-          <div className="skill-tags">
-            {member.interests.map(s => (
-              <span key={s}>{s}</span>
-            ))}
-          </div>
-          {member.philosophy && <blockquote className="member-philosophy">“{member.philosophy}”</blockquote>}
-        </div>
-        <div className="profile-panel profile-facts">
-          <span className="panel-label">PROFILE RECORD</span>
-          <p>
-            <span>Member ID</span>
-            <b>{member.id}</b>
-          </p>
-          <p>
-            <span>Designation</span>
-            <b>{member.designation}</b>
-          </p>
-          {member.institution && (
-            <p>
-              <span>Institution</span>
-              <b>{member.institution}</b>
-            </p>
-          )}
-          {member.year && (
-            <p>
-              <span>Study</span>
-              <b>{member.year}</b>
-            </p>
-          )}
-          <span className="panel-label" style={{ marginTop: 22 }}>
-            VISION
-          </span>
-          <p style={{ border: 0, padding: 0 }}>{member.vision}</p>
-        </div>
-      </div>
-    </div>
-  )
+  return <Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolio…</div></div>}><MemberPortfolioPage /></Suspense>
 }
 
 function Departments() {
@@ -1585,8 +1507,13 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/about" element={<About />} />
         <Route path="/leadership" element={<Leadership />} />
+        <Route path="/leadership/uttakaladeba-garnaik" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
+        <Route path="/team/ashirbada-barik" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolio…</div></div>}><MemberPortfolioPage memberId="SLC-F003" /></Suspense>} />
+        <Route path="/team/pratyush-swain" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolio…</div></div>}><MemberPortfolioPage memberId="SLC-F004" /></Suspense>} />
+        <Route path="/team/tejasmita" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolio…</div></div>}><MemberPortfolioPage memberId="SLC-F002" /></Suspense>} />
         <Route path="/members" element={<Members />} />
         <Route path="/members/:id" element={<MemberProfile />} />
+        <Route path="/portfolio/:id" element={<MemberProfile />} />
         <Route path="/departments" element={<Departments />} />
         <Route path="/projects" element={<ContentCollection kind="projects" />} />
         <Route path="/achievements" element={<ContentCollection kind="achievements" />} />

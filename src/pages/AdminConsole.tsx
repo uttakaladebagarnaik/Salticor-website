@@ -18,6 +18,7 @@ import {
 import { departmentsList } from '../data/site'
 import { configured, siteUrl, supabase, type Member } from '../supabase'
 import { IdCardStudio, type IdCardSubject } from '../components/IdCardStudio'
+import { PortfolioManager } from '../components/PortfolioManager'
 import { DEFAULT_LAYOUT_CONFIG, OFFICIAL_HOMEPAGE_URL } from '../components/idCardSchema'
 import { getApiBase } from '../lib/api'
 
@@ -82,6 +83,8 @@ export function AdminConsole() {
   const [deleteTarget, setDeleteTarget] = useState<Member | null>(null)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [revokeTarget, setRevokeTarget] = useState<Record<string, unknown> | null>(null)
+  const [skillsTarget, setSkillsTarget] = useState<Member | null>(null)
+  const [skillsDisplayText, setSkillsDisplayText] = useState('')
 
   // Tracks freshly rotated opaque QR URLs in-session so ID Card Studio immediately reflects rotation
   const [rotatedVerifyUrls, setRotatedVerifyUrls] = useState<Record<string, string>>({})
@@ -95,17 +98,18 @@ export function AdminConsole() {
 
   // Accessibility: allow Escape key to close confirmation modals
   useEffect(() => {
-    if (!deleteTarget && !revokeTarget) return
+    if (!deleteTarget && !revokeTarget && !skillsTarget) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !busy) {
         setDeleteTarget(null)
         setDeleteConfirmText('')
         setRevokeTarget(null)
+        setSkillsTarget(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [deleteTarget, revokeTarget, busy])
+  }, [deleteTarget, revokeTarget, skillsTarget, busy])
 
   const loadAll = async () => {
     if (!supabase) {
@@ -176,6 +180,7 @@ export function AdminConsole() {
         full_name: m.full_name,
         designation: m.designation,
         department: m.department,
+        skills: m.skills,
         institution: m.institution,
         avatar_url: m.avatar_url,
         issue_date: m.joined_at,
@@ -489,6 +494,30 @@ export function AdminConsole() {
     }
   }
 
+  async function saveMemberSkills() {
+    if (!skillsTarget || !skillsTarget.id || !supabase || busy) return
+    const trimmed = skillsDisplayText.trim()
+    const nextSkills = trimmed ? [trimmed] : []
+    setBusy(true)
+    clearNotices()
+    try {
+      const { error } = await supabase.rpc('admin_update_member', {
+        p_member: skillsTarget.id,
+        p_skills: nextSkills,
+      })
+      if (error) {
+        setErrorMsg(`Could not save Skills Display Text: ${error.message}`)
+        return
+      }
+      setMembers(prev => prev.map(m => (m.id === skillsTarget.id ? { ...m, skills: nextSkills } : m)))
+      setMessage(`Updated Skills Display Text for ${skillsTarget.member_id}.`)
+      setSkillsTarget(null)
+      await loadAll()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleAdminLogout() {
     if (supabase) await supabase.auth.signOut()
     navigate('/login')
@@ -749,6 +778,17 @@ export function AdminConsole() {
                           type="button"
                           className="text-button"
                           onClick={() => {
+                            setSkillsTarget(m)
+                            setSkillsDisplayText(Array.isArray(m.skills) && m.skills.length > 0 ? m.skills.join(', ') : '')
+                            clearNotices()
+                          }}
+                        >
+                          Skills
+                        </button>
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => {
                             setSelectedCardId(m.member_id)
                             setSection('id-studio')
                           }}
@@ -823,6 +863,8 @@ export function AdminConsole() {
                   <p className="dashboard-muted">No profile correction requests right now.</p>
                 )}
               </div>
+
+              <PortfolioManager />
             </div>
           )}
 
@@ -1210,6 +1252,74 @@ export function AdminConsole() {
               >
                 {busy ? 'Revoking…' : 'Revoke Invitation'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {skillsTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Skills Display Text"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 150,
+            background: 'rgba(2,4,9,0.82)',
+            backdropFilter: 'blur(8px)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: 16,
+          }}
+        >
+          <div className="eco-card" style={{ width: 'min(480px, 100%)', borderColor: '#1b7eff' }}>
+            <span className="panel-label" style={{ color: '#5ec2ff' }}>
+              SKILLS DISPLAY TEXT · {skillsTarget.member_id}
+            </span>
+            <h2 style={{ margin: '0 0 8px', fontFamily: 'var(--display)', fontSize: 20 }}>
+              {skillsTarget.full_name}
+            </h2>
+            <p className="dashboard-muted" style={{ marginBottom: 14 }}>
+              Enter the exact short text to display beside <b>SKILLS</b> on this member’s ID card preview and exported PDFs. Leave blank to clear.
+            </p>
+            <label className="form-field" style={{ marginBottom: 16 }}>
+              <span>Skills Display Text</span>
+              <input
+                value={skillsDisplayText}
+                onChange={e => setSkillsDisplayText(e.target.value)}
+                placeholder="Enter custom text (optional)"
+                autoFocus
+                style={{ width: '100%', background: '#070c16', border: '1px solid rgba(168,187,214,0.28)', padding: '9px 11px', color: '#fff', fontSize: 13.5 }}
+              />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <button
+                type="button"
+                className="text-button"
+                disabled={busy || !skillsDisplayText}
+                onClick={() => setSkillsDisplayText('')}
+              >
+                Clear Text
+              </button>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  className="button button-small button-outline"
+                  disabled={busy}
+                  onClick={() => setSkillsTarget(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="button button-small button-red"
+                  disabled={busy}
+                  onClick={() => void saveMemberSkills()}
+                >
+                  {busy ? 'Saving…' : 'Save Text'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

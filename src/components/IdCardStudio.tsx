@@ -16,6 +16,7 @@ export type IdCardSubject = {
   full_name: string
   designation: string
   department?: string | null
+  skills?: string[] | null
   institution?: string | null
   avatar_url?: string | null
   issue_date?: string | null
@@ -419,11 +420,24 @@ export function IdCardStudio({
     drawAutoFitPillValue(ctx, member.member_id, layout.texts.member_id_value, qrSafeRight, layout.accent)
 
     drawRowIcon(ctx, 'dept', layout.texts.department_label.x - 34, layout.texts.department_label.y - 5)
-    drawStyledText(ctx, 'DEPARTMENT', layout.texts.department_label)
-    drawStyledText(ctx, member.department ?? 'Technology', {
-      ...layout.texts.department_value,
-      width: Math.max(80, Math.min(layout.texts.department_value.width, qrSafeRight - layout.texts.department_value.x)),
-    })
+    drawStyledText(ctx, 'SKILLS', layout.texts.department_label)
+    const skillsLabel = member.skills && member.skills.length > 0 ? member.skills.join(', ').trim() : ''
+    if (skillsLabel) {
+      const sv = layout.texts.department_value
+      const maxSkillW = Math.max(80, Math.min(sv.width, qrSafeRight - sv.x))
+      ctx.save()
+      let skillSize = sv.fontSize
+      const minSkillSize = 11
+      ctx.font = `${sv.italic ? 'italic ' : ''}${sv.fontWeight} ${skillSize}px ${sv.fontFamily}`
+      while (measureSpacedText(ctx, skillsLabel, sv.letterSpacing) > maxSkillW && skillSize > minSkillSize) {
+        skillSize = Math.max(minSkillSize, skillSize - 0.5)
+        ctx.font = `${sv.italic ? 'italic ' : ''}${sv.fontWeight} ${skillSize}px ${sv.fontFamily}`
+      }
+      ctx.fillStyle = sv.color
+      ctx.textAlign = sv.align
+      ctx.fillText(skillsLabel, sv.x, sv.y, maxSkillW)
+      ctx.restore()
+    }
 
     drawRowIcon(ctx, 'since', layout.texts.member_since_label.x - 34, layout.texts.member_since_label.y - 5)
     drawStyledText(ctx, 'MEMBER SINCE', layout.texts.member_since_label)
