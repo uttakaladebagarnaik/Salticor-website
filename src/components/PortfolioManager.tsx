@@ -57,6 +57,9 @@ function csvToArr(text: string): string[] {
 
 export function PortfolioManager() {
   const baselines = getBaselinePortfolios()
+  const [options, setOptions] = useState<Array<{ member_id: string; full_name: string; designation: string }>>(
+    baselines.map(b => ({ member_id: b.member_id, full_name: b.full_name, designation: b.designation })),
+  )
   const [selectedId, setSelectedId] = useState(baselines[0].member_id)
   const [form, setForm] = useState<MemberPortfolioRecord>(baselines[0])
   const [educationText, setEducationText] = useState('')
@@ -85,10 +88,64 @@ export function PortfolioManager() {
     setInterestsText(rec.career_interests.join(', '))
   }
 
+  // Include live canonical database members in the selector (no duplicate IDs)
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    supabase
+      .from('members')
+      .select('member_id,full_name,designation')
+      .order('created_at', { ascending: true })
+      .then(({ data }) => {
+        if (!active || !data || !data.length) return
+        const seen = new Set<string>()
+        const merged: Array<{ member_id: string; full_name: string; designation: string }> = []
+        for (const row of data as Array<{ member_id: string; full_name: string; designation: string }>) {
+          if (!seen.has(row.member_id)) {
+            seen.add(row.member_id)
+            merged.push(row)
+          }
+        }
+        for (const b of baselines) {
+          if (!seen.has(b.member_id)) {
+            seen.add(b.member_id)
+            merged.push({ member_id: b.member_id, full_name: b.full_name, designation: b.designation })
+          }
+        }
+        setOptions(merged)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   useEffect(() => {
     setMsg('')
     setErr('')
-    const base = baselines.find(b => b.member_id === selectedId) ?? baselines[0]
+    const opt = options.find(o => o.member_id === selectedId)
+    const base: MemberPortfolioRecord =
+      baselines.find(b => b.member_id === selectedId) ?? {
+        member_id: selectedId,
+        full_name: opt?.full_name ?? 'SALTICOR Member',
+        designation: opt?.designation ?? 'Member',
+        photo_url: '',
+        tagline: '',
+        bio: '',
+        vision: '',
+        philosophy: '',
+        education: [],
+        skills: [],
+        languages: [],
+        tools: [],
+        projects: [],
+        achievements: [],
+        certifications: [],
+        experience: [],
+        career_interests: [],
+        social_links: {},
+        approved_contact: '',
+        is_public: false,
+      }
     if (!supabase) {
       applyRecord(base)
       return
@@ -167,7 +224,7 @@ export function PortfolioManager() {
             onChange={e => setSelectedId(e.target.value)}
             style={{ background: '#070c16', border: '1px solid rgba(168,187,214,0.28)', padding: '6px 10px', color: '#fff', fontSize: 13 }}
           >
-            {baselines.map(b => (
+            {options.map(b => (
               <option key={b.member_id} value={b.member_id}>
                 {b.member_id} — {b.full_name}
               </option>

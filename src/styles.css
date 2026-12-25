@@ -1176,11 +1176,16 @@ select {
   position: absolute;
   bottom: 12px;
   right: 12px;
-  padding: 3px 8px;
-  background: rgba(255, 31, 56, 0.88);
-  font: 700 8.5px var(--mono);
-  letter-spacing: 0.14em;
+  max-width: calc(100% - 24px);
+  padding: 4px 8px;
+  background: rgba(255, 31, 56, 0.9);
+  font: 700 8.5px/1.25 var(--mono);
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  text-align: right;
   color: #fff;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .member-card-body {
@@ -3438,5 +3443,125 @@ select {
   }
   .eco-card {
     padding: 18px;
+  }
+}
+
+/* ── Realistic Hanging Cyber-Spider Animation (Hero) ── */
+.hanging-spider-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.hero-corner-web {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: min(320px, 46vw);
+  height: auto;
+  opacity: 0.78;
+}
+
+.hanging-spider-rig {
+  position: absolute;
+  top: 0;
+  right: clamp(28px, 11vw, 150px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform-origin: top center;
+  --cursor-swing: 0deg;
+  animation: spiderPendulum 7.2s ease-in-out infinite;
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.75));
+}
+
+.hanging-spider-rig.mobile {
+  right: 18px;
+  animation: spiderPendulumMobile 8.5s ease-in-out infinite;
+}
+
+.hanging-spider-rig.reduced {
+  animation: none;
+}
+
+.silk-thread {
+  width: 1px;
+  height: clamp(90px, 16vh, 175px);
+  background: linear-gradient(
+    to bottom,
+    rgba(220, 232, 250, 0.08),
+    rgba(220, 232, 250, 0.58) 55%,
+    rgba(255, 255, 255, 0.85)
+  );
+  animation: silkClimb 11s ease-in-out infinite;
+}
+
+.hanging-spider-rig.mobile .silk-thread {
+  height: 72px;
+  animation: none;
+}
+
+.hanging-spider-rig.reduced .silk-thread {
+  animation: none;
+}
+
+.hanging-spider-body {
+  margin-top: -14px;
+}
+
+.realistic-spider-svg .spider-legs-left {
+  transform-origin: 60px 60px;
+  animation: spiderLegsLeft 3.4s ease-in-out infinite;
+}
+
+.realistic-spider-svg .spider-legs-right {
+  transform-origin: 60px 60px;
+  animation: spiderLegsRight 3.8s ease-in-out infinite;
+}
+
+.hanging-spider-rig.reduced .spider-legs-left,
+.hanging-spider-rig.reduced .spider-legs-right {
+  animation: none;
+}
+
+@keyframes spiderPendulum {
+  0%, 100% {
+    transform: rotate(calc(-5.5deg + var(--cursor-swing)));
+  }
+  50% {
+    transform: rotate(calc(5.5deg + var(--cursor-swing)));
+  }
+}
+
+@keyframes spiderPendulumMobile {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
+
+@keyframes silkClimb {
+  0%, 100% { height: clamp(105px, 17vh, 185px); }
+  30% { height: clamp(64px, 10vh, 110px); }
+  55% { height: clamp(128px, 21vh, 215px); }
+  78% { height: clamp(86px, 14vh, 145px); }
+}
+
+@keyframes spiderLegsLeft {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-3.5deg); }
+}
+
+@keyframes spiderLegsRight {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(3.2deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hanging-spider-rig,
+  .silk-thread,
+  .realistic-spider-svg .spider-legs-left,
+  .realistic-spider-svg .spider-legs-right {
+    animation: none !important;
   }
 }

@@ -110,21 +110,30 @@ export function MemberPortfolioPage({ memberId }: { memberId?: string }) {
 
     void (async () => {
       let dbRow: Record<string, unknown> | undefined
+      let dirRow: Record<string, unknown> | undefined
       if (supabase) {
-        const { data } = await supabase
-          .from('team_portfolios')
-          .select('*')
-          .eq('member_id', id.trim())
-          .maybeSingle()
-        if (data) dbRow = data as Record<string, unknown>
+        const [portfolioRes, dirRes] = await Promise.all([
+          supabase.from('team_portfolios').select('*').eq('member_id', id.trim()).maybeSingle(),
+          supabase
+            .from('public_member_directory')
+            .select('member_id,full_name,designation,department,bio,skills,institution,avatar_url')
+            .eq('member_id', id.trim())
+            .maybeSingle(),
+        ])
+        if (portfolioRes.data) dbRow = portfolioRes.data as Record<string, unknown>
+        if (dirRes.data) dirRow = dirRes.data as Record<string, unknown>
       }
       if (!active) return
 
-      if (!base && !dbRow) {
-        setNotFound(true)
-        setRecord(null)
-      } else if (base) {
+      const liveDesignation =
+        dirRow && typeof dirRow.designation === 'string' && dirRow.designation.trim()
+          ? dirRow.designation.trim()
+          : null
+
+      // Read-only resolution: NEVER creates a member record or generates a Member ID.
+      if (base) {
         const merged = mergePortfolioRecord(base, dbRow)
+        if (liveDesignation) merged.designation = liveDesignation
         if (!merged.is_public) {
           setNotFound(true)
           setRecord(null)
@@ -134,15 +143,22 @@ export function MemberPortfolioPage({ memberId }: { memberId?: string }) {
       } else if (dbRow) {
         const syntheticBase: MemberPortfolioRecord = {
           member_id: String(dbRow.member_id),
-          full_name: String(dbRow.full_name ?? 'SALTICOR Member'),
-          designation: String(dbRow.designation ?? 'Member'),
-          photo_url: String(dbRow.photo_url ?? '/assets/visuals/emblem-hex.jpg'),
-          tagline: '',
-          bio: '',
+          full_name: String(dbRow.full_name ?? dirRow?.full_name ?? 'SALTICOR Member'),
+          designation: String(liveDesignation ?? dbRow.designation ?? 'Member'),
+          photo_url: String(
+            dbRow.photo_url ?? dirRow?.avatar_url ?? '/assets/visuals/emblem-hex.jpg',
+          ),
+          tagline: typeof dirRow?.department === 'string' ? dirRow.department : '',
+          bio: typeof dirRow?.bio === 'string' ? dirRow.bio : '',
           vision: '',
           philosophy: '',
-          education: [],
-          skills: [],
+          education:
+            typeof dirRow?.institution === 'string' && dirRow.institution.trim()
+              ? [{ title: 'Student', org: dirRow.institution.trim() }]
+              : [],
+          skills: Array.isArray(dirRow?.skills)
+            ? (dirRow!.skills as string[]).map(s => String(s).trim()).filter(Boolean)
+            : [],
           languages: [],
           tools: [],
           projects: [],
@@ -155,12 +171,66 @@ export function MemberPortfolioPage({ memberId }: { memberId?: string }) {
           is_public: false,
         }
         const merged = mergePortfolioRecord(syntheticBase, dbRow)
+        if (liveDesignation) merged.designation = liveDesignation
         if (!merged.is_public) {
           setNotFound(true)
           setRecord(null)
         } else {
           setRecord(merged)
         }
+      } else if (dirRow) {
+        // Live approved public member exists in public_member_directory (even before a
+        // separate team_portfolios row is saved). Match verified baseline data only when
+        // exact member_id or unambiguous existing founding identity is confirmed.
+        const dirName = String(dirRow.full_name ?? '').trim().toLowerCase()
+        const matchedBaseline = baselines.find(
+          b => b.full_name.trim().toLowerCase() === dirName,
+        )
+        const baseFromDir: MemberPortfolioRecord = matchedBaseline
+          ? {
+              ...matchedBaseline,
+              member_id: String(dirRow.member_id),
+              full_name: String(dirRow.full_name ?? matchedBaseline.full_name),
+              designation: String(liveDesignation ?? matchedBaseline.designation),
+              photo_url:
+                typeof dirRow.avatar_url === 'string' && dirRow.avatar_url.trim()
+                  ? dirRow.avatar_url.trim()
+                  : matchedBaseline.photo_url,
+            }
+          : {
+              member_id: String(dirRow.member_id),
+              full_name: String(dirRow.full_name ?? 'SALTICOR Member'),
+              designation: String(liveDesignation ?? 'Member'),
+              photo_url:
+                typeof dirRow.avatar_url === 'string' && dirRow.avatar_url.trim()
+                  ? dirRow.avatar_url.trim()
+                  : '/assets/visuals/emblem-hex.jpg',
+              tagline: typeof dirRow.department === 'string' ? dirRow.department : '',
+              bio: typeof dirRow.bio === 'string' ? dirRow.bio : '',
+              vision: '',
+              philosophy: '',
+              education:
+                typeof dirRow.institution === 'string' && dirRow.institution.trim()
+                  ? [{ title: 'Student', org: dirRow.institution.trim() }]
+                  : [],
+              skills: Array.isArray(dirRow.skills)
+                ? (dirRow.skills as string[]).map(s => String(s).trim()).filter(Boolean)
+                : [],
+              languages: [],
+              tools: [],
+              projects: [],
+              achievements: [],
+              certifications: [],
+              experience: [],
+              career_interests: [],
+              social_links: {},
+              approved_contact: '',
+              is_public: true,
+            }
+        setRecord(baseFromDir)
+      } else {
+        setNotFound(true)
+        setRecord(null)
       }
       setLoading(false)
     })()

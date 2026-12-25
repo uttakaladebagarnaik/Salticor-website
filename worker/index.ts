@@ -355,7 +355,7 @@ export default {
       if (!memberRes.ok) {
         return json({ valid: false, status: 'NOT_FOUND', error: 'Verification registry unavailable.' }, 502, origin)
       }
-      const rows = (await memberRes.json()) as Array<{
+      let rows = (await memberRes.json()) as Array<{
         member_id: string
         full_name: string
         designation: string
@@ -366,7 +366,28 @@ export default {
         status: string
         is_public: boolean
       }>
-      const row = rows[0]
+      let row = rows[0]
+
+      // Legacy ID compatibility: resolve old retired ID via admin-only member_id_history
+      if (!row) {
+        const histRes = await sbRest(
+          env,
+          `/rest/v1/member_id_history?old_member_id=eq.${encodeURIComponent(rawId)}&select=member_uuid&limit=1`,
+        )
+        if (histRes.ok) {
+          const histRows = (await histRes.json()) as Array<{ member_uuid?: string }>
+          if (histRows[0]?.member_uuid) {
+            const legacyLookup = await sbRest(
+              env,
+              `/rest/v1/members?id=eq.${encodeURIComponent(histRows[0].member_uuid)}&select=member_id,full_name,designation,department,institution,avatar_url,joined_at,status,is_public&limit=1`,
+            )
+            if (legacyLookup.ok) {
+              rows = (await legacyLookup.json()) as typeof rows
+              row = rows[0]
+            }
+          }
+        }
+      }
       if (!row) {
         await sbRest(env, '/rest/v1/verification_logs', {
           method: 'POST',
@@ -475,9 +496,11 @@ export default {
         }
       }
 
+      const requestedPrefix = String(body.prefix ?? 'MBR').toUpperCase()
+      const idPrefix = requestedPrefix === 'FOU' || requestedPrefix === 'FND' ? 'FOU' : 'MBR'
       const idRes = await sbRest(env, '/rest/v1/rpc/generate_permanent_member_id', {
         method: 'POST',
-        body: JSON.stringify({ p_prefix: body.prefix === 'FND' ? 'FND' : 'MBR' }),
+        body: JSON.stringify({ p_prefix: idPrefix }),
       })
       if (!idRes.ok) return json({ error: 'Failed to allocate permanent Member ID.' }, 500, origin)
       const memberId = (await idRes.json()) as string
@@ -1209,6 +1232,28 @@ export default {
             emailToAuth = m.email.trim().toLowerCase()
           }
         }
+        // Safe legacy Member ID fallback for logins after ID migration
+        if (!emailToAuth) {
+          const histRes = await sbRest(
+            env,
+            `/rest/v1/member_id_history?old_member_id=eq.${encodeURIComponent(normalizedId)}&select=member_uuid&limit=1`,
+          )
+          if (histRes.ok) {
+            const histRows = (await histRes.json()) as Array<{ member_uuid?: string }>
+            if (histRows[0]?.member_uuid) {
+              const legacyRes = await sbRest(
+                env,
+                `/rest/v1/members?id=eq.${encodeURIComponent(histRows[0].member_uuid)}&select=email,user_id&limit=1`,
+              )
+              if (legacyRes.ok) {
+                const lRows = (await legacyRes.json()) as Array<{ email?: string | null; user_id?: string | null }>
+                if (lRows[0]?.email && lRows[0]?.user_id) {
+                  emailToAuth = lRows[0].email.trim().toLowerCase()
+                }
+              }
+            }
+          }
+        }
       }
 
       // Generic error prevents Member ID / email enumeration.
@@ -1393,6 +1438,7 @@ export default {
       const targetEmail = (target.email ?? '').trim().toLowerCase()
       if (
         target.member_id.toUpperCase() === 'SLC-F001' ||
+        /^SLC-FOU-[A-Z0-9]{4}$/i.test(target.member_id) ||
         (targetEmail && targetEmail === founderEmail) ||
         (target.user_id && target.user_id === founder.uid)
       ) {

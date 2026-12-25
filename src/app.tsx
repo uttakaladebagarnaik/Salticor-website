@@ -13,6 +13,7 @@ import {
   ExternalLink,
   Eye,
   Filter,
+  Instagram,
   LockKeyhole,
   Menu,
   Network,
@@ -29,6 +30,7 @@ import { configured, supabase } from './supabase'
 import { foundingMembers, type PublicMember } from './data/members'
 import { corePrinciples, departmentsList, heroDomainHighlights, milestoneTracks } from './data/site'
 import { BootLoader, CyberReveal, ScrollProgressBar, TiltCard, WebParticlesCanvas } from './components/CyberFX'
+import { HangingSpider } from './components/HangingSpider'
 import { VerifyPage } from './pages/VerifyPage'
 import { InviteAcceptPage } from './pages/InviteAcceptPage'
 const MemberPortal = lazy(() => import('./pages/MemberPortal').then(m => ({ default: m.MemberPortal })))
@@ -305,7 +307,7 @@ function MemberCard({ member, isLead = false }: { member: PublicMember; isLead?:
       <Link to={({ 'SLC-F001': '/leadership/uttakaladeba-garnaik', 'SLC-F002': '/team/tejasmita', 'SLC-F003': '/team/ashirbada-barik', 'SLC-F004': '/team/pratyush-swain' } as Record<string, string>)[member.id] ?? `/portfolio/${member.id}`} className="member-card-link" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
         <div className="member-portrait-wrap">
           <img src={member.photo} alt={member.name} loading="lazy" />
-          {isLead && <span className="member-portrait-lead">FOUNDER</span>}
+          {member.designation && <span className="member-portrait-lead">{isLead || /founder/i.test(member.designation) ? 'FOUNDER' : member.designation.toUpperCase()}</span>}
         </div>
         <div className="member-card-body">
           <h3>{member.name}</h3>
@@ -348,9 +350,10 @@ function usePublicDirectory() {
             return {
               id,
               name: String(row.full_name ?? fallback?.name ?? 'SALTICOR Member'),
-              designation: String(row.designation ?? fallback?.designation ?? 'Member'),
+              designation: (typeof row.designation === 'string' && row.designation.trim() ? row.designation.trim() : (fallback?.designation ?? 'Member')),
               photo: typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : fallback?.photo ?? '/assets/visuals/emblem-hex.jpg',
-              tagline: typeof row.department === 'string' && row.department ? row.department : fallback?.tagline ?? 'Connected to the SALTICOR web.',
+              department: typeof row.department === 'string' && row.department.trim() ? row.department.trim() : fallback?.department,
+              tagline: fallback?.tagline ?? '',
               bio: String(row.bio ?? fallback?.bio ?? 'Verified active member of SALTICOR.'),
               interests: Array.isArray(row.skills) && row.skills.length ? (row.skills as string[]) : fallback?.interests ?? [],
               vision: fallback?.vision ?? 'Contributing to learning, collaboration and real-world engineering with SALTICOR.',
@@ -405,6 +408,7 @@ function Home() {
           <div className="hero-grid-overlay" />
         </div>
         <WebParticlesCanvas />
+        <HangingSpider />
         <div className="hero-scanline" aria-hidden="true" />
 
         <div className="hero-inner">
@@ -1395,9 +1399,9 @@ function Contact() {
           <div className="contact-line">
             <span>01 / EMAIL</span>
             <b>
-              Official email <small>To be announced</small>
+              Official Email <small><a href="mailto:salticor.official@gmail.com" style={{ color: 'inherit', textDecoration: 'none' }}>salticor.official@gmail.com</a></small>
             </b>
-            <span className="contact-pending">PENDING</span>
+            <span className="contact-pending">OFFICIAL</span>
           </div>
           <div className="contact-line">
             <span>02 / LOCATION</span>
@@ -1409,9 +1413,9 @@ function Contact() {
           <div className="contact-line">
             <span>03 / SOCIAL</span>
             <b>
-              Organization channels <small>LinkedIn · GitHub · Instagram</small>
+              Organization channels <small><a href="https://www.instagram.com/salticor.official/" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Instagram size={13} /> @salticor.official</a> · LinkedIn (Coming Soon) · GitHub (Coming Soon)</small>
             </b>
-            <span className="contact-pending">COMING SOON</span>
+            <span className="contact-pending">OFFICIAL</span>
           </div>
           <div className="contact-privacy">
             <LockKeyhole size={16} style={{ flexShrink: 0, marginTop: 2 }} />

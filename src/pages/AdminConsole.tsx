@@ -85,6 +85,7 @@ export function AdminConsole() {
   const [revokeTarget, setRevokeTarget] = useState<Record<string, unknown> | null>(null)
   const [skillsTarget, setSkillsTarget] = useState<Member | null>(null)
   const [skillsDisplayText, setSkillsDisplayText] = useState('')
+  const [designationInput, setDesignationInput] = useState('')
 
   // Tracks freshly rotated opaque QR URLs in-session so ID Card Studio immediately reflects rotation
   const [rotatedVerifyUrls, setRotatedVerifyUrls] = useState<Record<string, string>>({})
@@ -164,8 +165,10 @@ export function AdminConsole() {
   }, [])
 
   function isProtectedFounder(m: Member): boolean {
+    const id = m.member_id.toUpperCase()
     return (
-      m.member_id.toUpperCase() === 'SLC-F001' ||
+      id === 'SLC-F001' ||
+      /^SLC-FOU-[A-Z0-9]{4}$/.test(id) ||
       (m.email ?? '').trim().toLowerCase() === 'uttakaladeba.codes@gmail.com'
     )
   }
@@ -248,7 +251,7 @@ export function AdminConsole() {
             .split(',')
             .map(s => s.trim())
             .filter(Boolean),
-          prefix: f.get('prefix') === 'FND' ? 'FND' : 'MBR',
+          prefix: f.get('prefix') === 'FOU' ? 'FOU' : 'MBR',
         }),
       })
       const payload = (await res.json().catch(() => ({}))) as {
@@ -495,22 +498,38 @@ export function AdminConsole() {
   }
 
   async function saveMemberSkills() {
-    if (!skillsTarget || !skillsTarget.id || !supabase || busy) return
-    const trimmed = skillsDisplayText.trim()
-    const nextSkills = trimmed ? [trimmed] : []
+    if (!skillsTarget || !supabase || busy) return
+    if (!skillsTarget.id) {
+      setErrorMsg('Cannot save: database member UUID is missing. Refresh the member list and try again.')
+      return
+    }
+    const trimmedSkills = skillsDisplayText.trim()
+    const nextSkills = trimmedSkills ? [trimmedSkills] : []
+    const trimmedDesignation = designationInput.trim()
+    if (!trimmedDesignation) {
+      setErrorMsg('Professional Designation cannot be empty.')
+      return
+    }
     setBusy(true)
     clearNotices()
     try {
       const { error } = await supabase.rpc('admin_update_member', {
         p_member: skillsTarget.id,
+        p_designation: trimmedDesignation,
         p_skills: nextSkills,
       })
       if (error) {
-        setErrorMsg(`Could not save Skills Display Text: ${error.message}`)
+        setErrorMsg(`Could not save member details: ${error.message}`)
         return
       }
-      setMembers(prev => prev.map(m => (m.id === skillsTarget.id ? { ...m, skills: nextSkills } : m)))
-      setMessage(`Updated Skills Display Text for ${skillsTarget.member_id}.`)
+      setMembers(prev =>
+        prev.map(m =>
+          m.id === skillsTarget.id
+            ? { ...m, designation: trimmedDesignation, skills: nextSkills }
+            : m,
+        ),
+      )
+      setMessage(`Updated designation and Skills Display Text for ${skillsTarget.member_id}.`)
       setSkillsTarget(null)
       await loadAll()
     } finally {
@@ -779,11 +798,12 @@ export function AdminConsole() {
                           className="text-button"
                           onClick={() => {
                             setSkillsTarget(m)
+                            setDesignationInput(m.designation ?? '')
                             setSkillsDisplayText(Array.isArray(m.skills) && m.skills.length > 0 ? m.skills.join(', ') : '')
                             clearNotices()
                           }}
                         >
-                          Skills
+                          Edit
                         </button>
                         <button
                           type="button"
@@ -889,7 +909,7 @@ export function AdminConsole() {
                       <span>ID Prefix</span>
                       <select name="prefix" defaultValue="MBR">
                         <option value="MBR">SLC-MBR-XXXX (Member)</option>
-                        <option value="FND">SLC-FND-XXXX (Founding)</option>
+                        <option value="FOU">SLC-FOU-XXXX (Founder)</option>
                       </select>
                     </label>
                     <label className="form-field">
@@ -1261,7 +1281,7 @@ export function AdminConsole() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Edit Skills Display Text"
+          aria-label="Edit member designation and skills display text"
           style={{
             position: 'fixed',
             inset: 0,
@@ -1275,21 +1295,30 @@ export function AdminConsole() {
         >
           <div className="eco-card" style={{ width: 'min(480px, 100%)', borderColor: '#1b7eff' }}>
             <span className="panel-label" style={{ color: '#5ec2ff' }}>
-              SKILLS DISPLAY TEXT · {skillsTarget.member_id}
+              EDIT MEMBER IDENTITY · {skillsTarget.member_id}
             </span>
             <h2 style={{ margin: '0 0 8px', fontFamily: 'var(--display)', fontSize: 20 }}>
               {skillsTarget.full_name}
             </h2>
             <p className="dashboard-muted" style={{ marginBottom: 14 }}>
-              Enter the exact short text to display beside <b>SKILLS</b> on this member’s ID card preview and exported PDFs. Leave blank to clear.
+              Updates reflect across the public team directory, member portfolio, Member Portal, ID Card Studio preview, and exported PDFs.
             </p>
+            <label className="form-field" style={{ marginBottom: 14 }}>
+              <span>Professional Designation</span>
+              <input
+                value={designationInput}
+                onChange={e => setDesignationInput(e.target.value)}
+                placeholder="e.g. Cybersecurity Associate"
+                autoFocus
+                style={{ width: '100%', background: '#070c16', border: '1px solid rgba(168,187,214,0.28)', padding: '9px 11px', color: '#fff', fontSize: 13.5 }}
+              />
+            </label>
             <label className="form-field" style={{ marginBottom: 16 }}>
               <span>Skills Display Text</span>
               <input
                 value={skillsDisplayText}
                 onChange={e => setSkillsDisplayText(e.target.value)}
                 placeholder="Enter custom text (optional)"
-                autoFocus
                 style={{ width: '100%', background: '#070c16', border: '1px solid rgba(168,187,214,0.28)', padding: '9px 11px', color: '#fff', fontSize: 13.5 }}
               />
             </label>
@@ -1300,7 +1329,7 @@ export function AdminConsole() {
                 disabled={busy || !skillsDisplayText}
                 onClick={() => setSkillsDisplayText('')}
               >
-                Clear Text
+                Clear Skills Text
               </button>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button
@@ -1314,10 +1343,10 @@ export function AdminConsole() {
                 <button
                   type="button"
                   className="button button-small button-red"
-                  disabled={busy}
+                  disabled={busy || !designationInput.trim()}
                   onClick={() => void saveMemberSkills()}
                 >
-                  {busy ? 'Saving…' : 'Save Text'}
+                  {busy ? 'Saving…' : 'Save Changes'}
                 </button>
               </div>
             </div>
