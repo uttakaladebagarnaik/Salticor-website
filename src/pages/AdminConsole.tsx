@@ -5,6 +5,7 @@ import {
   Ban,
   Check,
   CreditCard,
+  GraduationCap,
   LayoutDashboard,
   LogOut,
   Mail,
@@ -18,6 +19,8 @@ import {
 import { departmentsList } from '../data/site'
 import { configured, siteUrl, supabase, type Member } from '../supabase'
 import { IdCardStudio, type IdCardSubject } from '../components/IdCardStudio'
+import { CertificateStudio } from '../components/CertificateStudio'
+import { LearnerManager } from '../components/LearnerManager'
 import { PortfolioManager } from '../components/PortfolioManager'
 import { DEFAULT_LAYOUT_CONFIG, OFFICIAL_HOMEPAGE_URL } from '../components/idCardSchema'
 import { getApiBase } from '../lib/api'
@@ -25,6 +28,7 @@ import { getApiBase } from '../lib/api'
 type AdminSection =
   | 'dashboard'
   | 'members'
+  | 'learners'
   | 'invitations'
   | 'id-studio'
   | 'settings'
@@ -54,6 +58,7 @@ const DEFAULT_ORG_SETTINGS: OrgSettingsForm = {
 const adminNav: Array<{ id: AdminSection; label: string; icon: typeof Users }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'members', label: 'Members', icon: Users },
+  { id: 'learners', label: 'Learners', icon: GraduationCap },
   { id: 'invitations', label: 'Invitations', icon: Mail },
   { id: 'id-studio', label: 'ID Card Studio', icon: CreditCard },
   { id: 'settings', label: 'Organization Settings', icon: Settings },
@@ -70,6 +75,7 @@ export function AdminConsole() {
   const [verifyLogs, setVerifyLogs] = useState<Array<Record<string, unknown>>>([])
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([])
   const [selectedCardId, setSelectedCardId] = useState<string>('')
+  const [studioMode, setStudioMode] = useState<'id' | 'certificate'>('id')
   const [memberQuery, setMemberQuery] = useState('')
   const [memberStatusFilter, setMemberStatusFilter] = useState<string>('all')
   const [securityTab, setSecurityTab] = useState<'audit' | 'verify' | 'email'>('audit')
@@ -1006,10 +1012,23 @@ export function AdminConsole() {
           {!loading && section === 'id-studio' && (
             <div className="eco-card">
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 14, marginBottom: 18 }}>
-                <span className="panel-label" style={{ margin: 0 }}>
-                  ID CARD STUDIO · CR80 DIGITAL &amp; PRINT-READY PVC
-                </span>
-                {founderCardPool.length > 0 && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`button button-small ${studioMode === 'id' ? 'button-red' : 'button-outline'}`}
+                    onClick={() => setStudioMode('id')}
+                  >
+                    CR80 ID Card Studio
+                  </button>
+                  <button
+                    type="button"
+                    className={`button button-small ${studioMode === 'certificate' ? 'button-red' : 'button-outline'}`}
+                    onClick={() => setStudioMode('certificate')}
+                  >
+                    Certificate Design Studio
+                  </button>
+                </div>
+                {studioMode === 'id' && founderCardPool.length > 0 && (
                   <select
                     value={currentCard?.member_id ?? ''}
                     onChange={e => setSelectedCardId(e.target.value)}
@@ -1023,7 +1042,15 @@ export function AdminConsole() {
                   </select>
                 )}
               </div>
-              {currentCard ? (
+              {studioMode === 'certificate' ? (
+                <CertificateStudio
+                  members={members.map(m => ({
+                    member_id: m.member_id,
+                    full_name: m.full_name,
+                    designation: m.designation,
+                  }))}
+                />
+              ) : currentCard ? (
                 <IdCardStudio
                   member={currentCard}
                   onIssued={mode =>
@@ -1039,6 +1066,8 @@ export function AdminConsole() {
               )}
             </div>
           )}
+
+          {!loading && section === 'learners' && <LearnerManager />}
 
           {!loading && section === 'settings' && (
             <div className="eco-card">

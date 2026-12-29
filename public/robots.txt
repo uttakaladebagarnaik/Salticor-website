@@ -1,0 +1,26 @@
+User-agent: *
+Allow: /
+Allow: /about
+Allow: /leadership
+Allow: /leadership/uttakaladeba-garnaik
+Allow: /members
+Allow: /team/
+Allow: /departments
+Allow: /projects
+Allow: /achievements
+Allow: /events
+Allow: /join
+Allow: /contact
+Allow: /verify$
+
+# Block private, authentication, invitation, and tokenized verification routes
+Disallow: /admin
+Disallow: /portal
+Disallow: /dashboard
+Disallow: /login
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /invite
+Disallow: /verify/
+
+Sitemap: https://salticor-website.uttakaladeba-codes.workers.dev/sitemap.xml

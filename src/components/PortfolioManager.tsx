@@ -10,6 +10,16 @@ import {
   type PortfolioProject,
 } from '../data/portfolios'
 
+type MemberOption = {
+  id: string
+  member_id: string
+  full_name: string
+  designation: string
+  avatar_url?: string | null
+  bio?: string | null
+  skills?: string[] | null
+}
+
 function linesToEntries(text: string): PortfolioEntry[] {
   return text
     .split('\n')
@@ -24,7 +34,11 @@ function linesToEntries(text: string): PortfolioEntry[] {
 
 function entriesToLines(entries: PortfolioEntry[]): string {
   return entries
-    .map(e => [e.title, e.org ?? '', e.period ?? '', e.description ?? ''].filter((v, idx, arr) => v || arr.slice(idx + 1).some(Boolean)).join(' | '))
+    .map(e =>
+      [e.title, e.org ?? '', e.period ?? '', e.description ?? '']
+        .filter((v, idx, arr) => v || arr.slice(idx + 1).some(Boolean))
+        .join(' | '),
+    )
     .join('\n')
 }
 
@@ -57,11 +71,10 @@ function csvToArr(text: string): string[] {
 
 export function PortfolioManager() {
   const baselines = getBaselinePortfolios()
-  const [options, setOptions] = useState<Array<{ member_id: string; full_name: string; designation: string }>>(
-    baselines.map(b => ({ member_id: b.member_id, full_name: b.full_name, designation: b.designation })),
-  )
-  const [selectedId, setSelectedId] = useState(baselines[0].member_id)
-  const [form, setForm] = useState<MemberPortfolioRecord>(baselines[0])
+  const [options, setOptions] = useState<MemberOption[]>([])
+  const [loadingMembers, setLoadingMembers] = useState(Boolean(supabase))
+  const [selectedId, setSelectedId] = useState('')
+  const [form, setForm] = useState<MemberPortfolioRecord | null>(null)
   const [educationText, setEducationText] = useState('')
   const [projectsText, setProjectsText] = useState('')
   const [achievementsText, setAchievementsText] = useState('')
@@ -88,96 +101,125 @@ export function PortfolioManager() {
     setInterestsText(rec.career_interests.join(', '))
   }
 
-  // Include live canonical database members in the selector (no duplicate IDs)
+  // Load ONLY current live canonical rows from public.members (NO obsolete SLC-F00* IDs)
   useEffect(() => {
-    if (!supabase) return
+    if (!supabase) {
+      setLoadingMembers(false)
+      return
+    }
     let active = true
+    setLoadingMembers(true)
     supabase
       .from('members')
-      .select('member_id,full_name,designation')
+      .select('id,member_id,full_name,designation,avatar_url,bio,skills')
       .order('created_at', { ascending: true })
-      .then(({ data }) => {
-        if (!active || !data || !data.length) return
-        const seen = new Set<string>()
-        const merged: Array<{ member_id: string; full_name: string; designation: string }> = []
-        for (const row of data as Array<{ member_id: string; full_name: string; designation: string }>) {
-          if (!seen.has(row.member_id)) {
-            seen.add(row.member_id)
-            merged.push(row)
-          }
+      .then(({ data, error }) => {
+        if (!active) return
+        setLoadingMembers(false)
+        if (error) {
+          setErr(`Could not load members: ${error.message}`)
+          return
         }
-        for (const b of baselines) {
-          if (!seen.has(b.member_id)) {
-            seen.add(b.member_id)
-            merged.push({ member_id: b.member_id, full_name: b.full_name, designation: b.designation })
-          }
+        const rows = (data ?? []) as MemberOption[]
+        setOptions(rows)
+        if (rows.length > 0) {
+          setSelectedId(prev => (prev && rows.some(r => r.member_id === prev) ? prev : rows[0].member_id))
         }
-        setOptions(merged)
       })
     return () => {
       active = false
     }
   }, [])
 
+  // Load selected member's saved portfolio row from public.team_portfolios
   useEffect(() => {
+    if (!selectedId || !options.length) return
+    const opt = options.find(o => o.member_id === selectedId)
+    if (!opt) return
+
     setMsg('')
     setErr('')
-    const opt = options.find(o => o.member_id === selectedId)
-    const base: MemberPortfolioRecord =
-      baselines.find(b => b.member_id === selectedId) ?? {
-        member_id: selectedId,
-        full_name: opt?.full_name ?? 'SALTICOR Member',
-        designation: opt?.designation ?? 'Member',
-        photo_url: '',
-        tagline: '',
-        bio: '',
-        vision: '',
-        philosophy: '',
-        education: [],
-        skills: [],
-        languages: [],
-        tools: [],
-        projects: [],
-        achievements: [],
-        certifications: [],
-        experience: [],
-        career_interests: [],
-        social_links: {},
-        approved_contact: '',
-        is_public: false,
-      }
+
+    // Match verified baseline content strictly by unambiguous full name ONLY as
+    // initial prefill when no DB portfolio row exists yet — ALWAYS preserving
+    // the live canonical member_id from public.members.
+    const matchedBase = baselines.find(
+      b => b.full_name.trim().toLowerCase() === opt.full_name.trim().toLowerCase(),
+    )
+
+    const initial: MemberPortfolioRecord = matchedBase
+      ? {
+          ...matchedBase,
+          member_id: opt.member_id,
+          full_name: opt.full_name,
+          designation: opt.designation,
+          photo_url: opt.avatar_url?.trim() || matchedBase.photo_url,
+        }
+      : {
+          member_id: opt.member_id,
+          full_name: opt.full_name,
+          designation: opt.designation,
+          photo_url: opt.avatar_url?.trim() || '',
+          tagline: '',
+          bio: opt.bio ?? '',
+          vision: '',
+          philosophy: '',
+          education: [],
+          skills: Array.isArray(opt.skills) ? opt.skills : [],
+          languages: [],
+          tools: [],
+          projects: [],
+          achievements: [],
+          certifications: [],
+          experience: [],
+          career_interests: [],
+          social_links: {},
+          approved_contact: '',
+          is_public: false,
+        }
+
     if (!supabase) {
-      applyRecord(base)
+      applyRecord(initial)
       return
     }
     let active = true
     supabase
       .from('team_portfolios')
       .select('*')
-      .eq('member_id', base.member_id)
+      .or(`member_uuid.eq.${opt.id},member_id.eq.${opt.member_id}`)
       .maybeSingle()
       .then(({ data, error }) => {
         if (!active) return
         if (error) {
-          applyRecord(base)
+          setErr(`Could not load portfolio table: ${error.message}`)
+          applyRecord(initial)
           return
         }
-        applyRecord(mergePortfolioRecord(base, (data as Record<string, unknown> | null) ?? undefined))
+        const merged = mergePortfolioRecord(initial, (data as Record<string, unknown> | null) ?? undefined)
+        merged.member_id = opt.member_id
+        applyRecord(merged)
       })
     return () => {
       active = false
     }
-  }, [selectedId])
+  }, [selectedId, options])
 
   async function save(e: FormEvent) {
     e.preventDefault()
-    if (!supabase || busy) return
+    if (!supabase || !form || busy) return
+    const opt = options.find(o => o.member_id === selectedId)
+    if (!opt) {
+      setErr('Select a valid member from public.members first.')
+      return
+    }
     setBusy(true)
     setMsg('')
     setErr('')
     try {
+      const { data: authData } = await supabase.auth.getUser()
       const payload = {
-        member_id: form.member_id,
+        member_uuid: opt.id,
+        member_id: opt.member_id,
         full_name: form.full_name.trim(),
         designation: form.designation.trim(),
         photo_url: form.photo_url.trim() || null,
@@ -197,6 +239,7 @@ export function PortfolioManager() {
         social_links: sanitizeSocialLinks(form.social_links),
         approved_contact: form.approved_contact.trim() || null,
         is_public: form.is_public,
+        updated_by: authData.user?.id ?? null,
       }
       const { error } = await supabase
         .from('team_portfolios')
@@ -204,7 +247,7 @@ export function PortfolioManager() {
       if (error) {
         setErr(`Could not save portfolio: ${error.message}`)
       } else {
-        setMsg(`Saved public portfolio for ${form.full_name} (${form.is_public ? 'PUBLISHED' : 'HIDDEN'}).`)
+        setMsg(`Saved public portfolio for ${form.full_name} (${opt.member_id}) — ${form.is_public ? 'PUBLISHED' : 'HIDDEN'}.`)
       }
     } finally {
       setBusy(false)
@@ -217,125 +260,134 @@ export function PortfolioManager() {
         <span className="panel-label" style={{ margin: 0 }}>
           THE FOUR MINDS · CORE MEMBER PORTFOLIOS
         </span>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <select
-            aria-label="Select core member portfolio"
-            value={selectedId}
-            onChange={e => setSelectedId(e.target.value)}
-            style={{ background: '#070c16', border: '1px solid rgba(168,187,214,0.28)', padding: '6px 10px', color: '#fff', fontSize: 13 }}
-          >
-            {options.map(b => (
-              <option key={b.member_id} value={b.member_id}>
-                {b.member_id} — {b.full_name}
-              </option>
-            ))}
-          </select>
-          <a
-            href={`/portfolio/${encodeURIComponent(form.member_id)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="button button-small button-blue"
-          >
-            Preview <ExternalLink size={13} />
-          </a>
-        </div>
+        {options.length > 0 && form && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              aria-label="Select core member portfolio"
+              value={selectedId}
+              onChange={e => setSelectedId(e.target.value)}
+              style={{ background: '#070c16', border: '1px solid rgba(168,187,214,0.28)', padding: '6px 10px', color: '#fff', fontSize: 13 }}
+            >
+              {options.map(b => (
+                <option key={b.id} value={b.member_id}>
+                  {b.member_id} — {b.full_name}
+                </option>
+              ))}
+            </select>
+            <a
+              href={`/portfolio/${encodeURIComponent(form.member_id)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="button button-small button-blue"
+            >
+              Preview <ExternalLink size={13} />
+            </a>
+          </div>
+        )}
       </div>
 
       <p className="dashboard-muted" style={{ marginBottom: 16 }}>
-        Only enter verified, approved information. Leave optional fields blank — empty sections are automatically hidden on the public portfolio. Saved to <code>public.team_portfolios</code>.
+        Loaded dynamically from current <code>public.members</code> records. Leave optional fields blank — empty sections are automatically hidden on the public portfolio. Saved to <code>public.team_portfolios</code>.
       </p>
 
+      {loadingMembers && <p className="dashboard-muted">Loading current members…</p>}
       {err && <div className="form-error" role="alert" style={{ marginBottom: 12 }}>{err}</div>}
       {msg && <div className="admin-message" role="status" style={{ marginBottom: 12 }}><Check size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />{msg}</div>}
 
-      <form onSubmit={save}>
-        <div className="form-grid">
-          <label className="form-field">
-            <span>Full Name</span>
-            <input required value={form.full_name} onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))} />
-          </label>
-          <label className="form-field">
-            <span>Official Designation</span>
-            <input required value={form.designation} onChange={e => setForm(f => ({ ...f, designation: e.target.value }))} />
-          </label>
-          <label className="form-field">
-            <span>Tagline</span>
-            <input value={form.tagline} onChange={e => setForm(f => ({ ...f, tagline: e.target.value }))} />
-          </label>
-          <label className="form-field">
-            <span>Profile Photograph URL</span>
-            <input
-              placeholder="/assets/members/... or https://..."
-              value={form.photo_url}
-              onChange={e => setForm(f => ({ ...f, photo_url: e.target.value }))}
-            />
-          </label>
-          <label className="form-field">
-            <span>Approved Contact (optional)</span>
-            <input
-              placeholder="Leave blank to keep private"
-              value={form.approved_contact}
-              onChange={e => setForm(f => ({ ...f, approved_contact: e.target.value }))}
-            />
-          </label>
-        </div>
+      {!loadingMembers && options.length === 0 && (
+        <p className="dashboard-muted">No current member records loaded from <code>public.members</code>.</p>
+      )}
 
-        <label className="form-field motivation-field">
-          <span>Public Biography</span>
-          <textarea rows={3} value={form.bio} onChange={e => setForm(f => ({ ...f, bio: e.target.value }))} />
-        </label>
+      {form && (
+        <form onSubmit={save}>
+          <div className="form-grid">
+            <label className="form-field">
+              <span>Full Name</span>
+              <input required value={form.full_name} onChange={e => setForm(f => f ? { ...f, full_name: e.target.value } : f)} />
+            </label>
+            <label className="form-field">
+              <span>Official Designation</span>
+              <input required value={form.designation} onChange={e => setForm(f => f ? { ...f, designation: e.target.value } : f)} />
+            </label>
+            <label className="form-field">
+              <span>Tagline</span>
+              <input value={form.tagline} onChange={e => setForm(f => f ? { ...f, tagline: e.target.value } : f)} />
+            </label>
+            <label className="form-field">
+              <span>Profile Photograph URL</span>
+              <input
+                placeholder="/assets/members/... or https://..."
+                value={form.photo_url}
+                onChange={e => setForm(f => f ? { ...f, photo_url: e.target.value } : f)}
+              />
+            </label>
+            <label className="form-field">
+              <span>Approved Contact (optional)</span>
+              <input
+                placeholder="Leave blank to keep private"
+                value={form.approved_contact}
+                onChange={e => setForm(f => f ? { ...f, approved_contact: e.target.value } : f)}
+              />
+            </label>
+          </div>
 
-        <div className="form-grid">
-          <label className="form-field"><span>Technical Skills (comma separated)</span><input value={skillsText} onChange={e => setSkillsText(e.target.value)} /></label>
-          <label className="form-field"><span>Programming Languages (comma separated)</span><input value={languagesText} onChange={e => setLanguagesText(e.target.value)} /></label>
-          <label className="form-field"><span>Tools &amp; Technologies (comma separated)</span><input value={toolsText} onChange={e => setToolsText(e.target.value)} /></label>
-          <label className="form-field"><span>Career Interests (comma separated)</span><input value={interestsText} onChange={e => setInterestsText(e.target.value)} /></label>
-        </div>
-
-        <div className="form-grid">
-          <label className="form-field"><span>GitHub URL</span><input type="url" placeholder="https://github.com/..." value={form.social_links.github ?? ''} onChange={e => setForm(f => ({ ...f, social_links: { ...f.social_links, github: e.target.value } }))} /></label>
-          <label className="form-field"><span>LinkedIn URL</span><input type="url" placeholder="https://linkedin.com/in/..." value={form.social_links.linkedin ?? ''} onChange={e => setForm(f => ({ ...f, social_links: { ...f.social_links, linkedin: e.target.value } }))} /></label>
-          <label className="form-field"><span>Instagram URL</span><input type="url" placeholder="https://instagram.com/..." value={form.social_links.instagram ?? ''} onChange={e => setForm(f => ({ ...f, social_links: { ...f.social_links, instagram: e.target.value } }))} /></label>
-          <label className="form-field"><span>YouTube URL</span><input type="url" placeholder="https://youtube.com/..." value={form.social_links.youtube ?? ''} onChange={e => setForm(f => ({ ...f, social_links: { ...f.social_links, youtube: e.target.value } }))} /></label>
-          <label className="form-field"><span>Personal Portfolio URL</span><input type="url" placeholder="https://..." value={form.social_links.portfolio ?? ''} onChange={e => setForm(f => ({ ...f, social_links: { ...f.social_links, portfolio: e.target.value } }))} /></label>
-          <label className="form-field"><span>X / Twitter URL</span><input type="url" placeholder="https://x.com/..." value={form.social_links.x ?? ''} onChange={e => setForm(f => ({ ...f, social_links: { ...f.social_links, x: e.target.value } }))} /></label>
-        </div>
-
-        <label className="form-field motivation-field">
-          <span>Education (one per line: <code>Degree | Institution | Period | Notes</code>)</span>
-          <textarea rows={2} value={educationText} onChange={e => setEducationText(e.target.value)} />
-        </label>
-        <label className="form-field motivation-field">
-          <span>Projects (one per line: <code>Title | URL | Stack comma-sep | Description</code>)</span>
-          <textarea rows={2} value={projectsText} onChange={e => setProjectsText(e.target.value)} />
-        </label>
-        <label className="form-field motivation-field">
-          <span>Achievements &amp; Hackathons (one per line: <code>Title | Event | Year | Notes</code>)</span>
-          <textarea rows={2} value={achievementsText} onChange={e => setAchievementsText(e.target.value)} />
-        </label>
-        <label className="form-field motivation-field">
-          <span>Certifications (one per line: <code>Title | Issuer | Year</code>)</span>
-          <textarea rows={2} value={certificationsText} onChange={e => setCertificationsText(e.target.value)} />
-        </label>
-        <label className="form-field motivation-field">
-          <span>Internships &amp; Experience (one per line: <code>Role | Org | Period | Notes</code>)</span>
-          <textarea rows={2} value={experienceText} onChange={e => setExperienceText(e.target.value)} />
-        </label>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginTop: 12 }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={form.is_public}
-              onChange={e => setForm(f => ({ ...f, is_public: e.target.checked }))}
-            />
-            <span>Publish this portfolio publicly on the website</span>
+          <label className="form-field motivation-field">
+            <span>Public Biography</span>
+            <textarea rows={3} value={form.bio} onChange={e => setForm(f => f ? { ...f, bio: e.target.value } : f)} />
           </label>
-          <button type="submit" className="button button-small button-red" disabled={busy}>
-            <Save size={14} /> {busy ? 'Saving…' : 'Save Portfolio'}
-          </button>
-        </div>
-      </form>
+
+          <div className="form-grid">
+            <label className="form-field"><span>Technical Skills (comma separated)</span><input value={skillsText} onChange={e => setSkillsText(e.target.value)} /></label>
+            <label className="form-field"><span>Programming Languages (comma separated)</span><input value={languagesText} onChange={e => setLanguagesText(e.target.value)} /></label>
+            <label className="form-field"><span>Tools &amp; Technologies (comma separated)</span><input value={toolsText} onChange={e => setToolsText(e.target.value)} /></label>
+            <label className="form-field"><span>Career Interests (comma separated)</span><input value={interestsText} onChange={e => setInterestsText(e.target.value)} /></label>
+          </div>
+
+          <div className="form-grid">
+            <label className="form-field"><span>GitHub URL</span><input type="url" placeholder="https://github.com/..." value={form.social_links.github ?? ''} onChange={e => setForm(f => f ? { ...f, social_links: { ...f.social_links, github: e.target.value } } : f)} /></label>
+            <label className="form-field"><span>LinkedIn URL</span><input type="url" placeholder="https://linkedin.com/in/..." value={form.social_links.linkedin ?? ''} onChange={e => setForm(f => f ? { ...f, social_links: { ...f.social_links, linkedin: e.target.value } } : f)} /></label>
+            <label className="form-field"><span>Instagram URL</span><input type="url" placeholder="https://instagram.com/..." value={form.social_links.instagram ?? ''} onChange={e => setForm(f => f ? { ...f, social_links: { ...f.social_links, instagram: e.target.value } } : f)} /></label>
+            <label className="form-field"><span>YouTube URL</span><input type="url" placeholder="https://youtube.com/..." value={form.social_links.youtube ?? ''} onChange={e => setForm(f => f ? { ...f, social_links: { ...f.social_links, youtube: e.target.value } } : f)} /></label>
+            <label className="form-field"><span>Personal Portfolio URL</span><input type="url" placeholder="https://..." value={form.social_links.portfolio ?? ''} onChange={e => setForm(f => f ? { ...f, social_links: { ...f.social_links, portfolio: e.target.value } } : f)} /></label>
+            <label className="form-field"><span>X / Twitter URL</span><input type="url" placeholder="https://x.com/..." value={form.social_links.x ?? ''} onChange={e => setForm(f => f ? { ...f, social_links: { ...f.social_links, x: e.target.value } } : f)} /></label>
+          </div>
+
+          <label className="form-field motivation-field">
+            <span>Education (one per line: <code>Degree | Institution | Period | Notes</code>)</span>
+            <textarea rows={2} value={educationText} onChange={e => setEducationText(e.target.value)} />
+          </label>
+          <label className="form-field motivation-field">
+            <span>Projects (one per line: <code>Title | URL | Stack comma-sep | Description</code>)</span>
+            <textarea rows={2} value={projectsText} onChange={e => setProjectsText(e.target.value)} />
+          </label>
+          <label className="form-field motivation-field">
+            <span>Achievements &amp; Hackathons (one per line: <code>Title | Event | Year | Notes</code>)</span>
+            <textarea rows={2} value={achievementsText} onChange={e => setAchievementsText(e.target.value)} />
+          </label>
+          <label className="form-field motivation-field">
+            <span>Certifications (one per line: <code>Title | Issuer | Year</code>)</span>
+            <textarea rows={2} value={certificationsText} onChange={e => setCertificationsText(e.target.value)} />
+          </label>
+          <label className="form-field motivation-field">
+            <span>Internships &amp; Experience (one per line: <code>Role | Org | Period | Notes</code>)</span>
+            <textarea rows={2} value={experienceText} onChange={e => setExperienceText(e.target.value)} />
+          </label>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginTop: 12 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={form.is_public}
+                onChange={e => setForm(f => f ? { ...f, is_public: e.target.checked } : f)}
+              />
+              <span>Publish this portfolio publicly on the website</span>
+            </label>
+            <button type="submit" className="button button-small button-red" disabled={busy}>
+              <Save size={14} /> {busy ? 'Saving…' : 'Save Portfolio'}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   )
 }

@@ -212,6 +212,10 @@ select {
   to { transform: rotate(-360deg); }
 }
 
+.spin {
+  animation: spinSlow 0.85s linear infinite;
+}
+
 /* ==================== HEADER & NAV ==================== */
 
 .site-header {

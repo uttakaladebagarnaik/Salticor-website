@@ -25,6 +25,10 @@ import {
   X,
 } from 'lucide-react'
 import { Brand, SpiderMark } from './brand'
+import { RouteSeo } from './components/RouteSeo'
+import { getApiBase } from './lib/api'
+const VerifyLearnerPage = lazy(() => import('./pages/VerifyLearnerPage').then(m => ({ default: m.VerifyLearnerPage })))
+const LearnerExamPage = lazy(() => import('./pages/LearnerExamPage').then(m => ({ default: m.LearnerExamPage })))
 import { useAuth } from './auth'
 import { configured, supabase } from './supabase'
 import { foundingMembers, type PublicMember } from './data/members'
@@ -350,7 +354,7 @@ function usePublicDirectory() {
             return {
               id,
               name: String(row.full_name ?? fallback?.name ?? 'SALTICOR Member'),
-              designation: (typeof row.designation === 'string' && row.designation.trim() ? row.designation.trim() : (fallback?.designation ?? 'Member')),
+              designation: (typeof row.designation === 'string' && row.designation.trim() && row.designation.trim().toLowerCase() !== 'member' ? row.designation.trim() : (fallback?.designation ?? 'Member')),
               photo: typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : fallback?.photo ?? '/assets/visuals/emblem-hex.jpg',
               department: typeof row.department === 'string' && row.department.trim() ? row.department.trim() : fallback?.department,
               tagline: fallback?.tagline ?? '',
@@ -1213,11 +1217,43 @@ function Join() {
       setError('Applications are not connected yet. Configure Supabase to accept applications securely.')
       return
     }
+    if (busy) return
     const form = new FormData(e.currentTarget)
     if (!form.get('consent')) {
       setError('Please agree to the privacy notice before submitting.')
       return
     }
+    const normalizeUrl = (raw: string, label: string): { value: string | null; err?: string } => {
+      const v = raw.trim()
+      if (!v) return { value: null }
+      const candidate = /^https?:\/\//i.test(v) ? v : ('https://' + v)
+      if (!/^https:\/\//i.test(candidate)) {
+        return { value: null, err: label + ' must start with https://' }
+      }
+      try {
+        new URL(candidate)
+        return { value: candidate }
+      } catch {
+        return { value: null, err: 'Please enter a valid ' + label + '.' }
+      }
+    }
+
+    const fullName = String(form.get('name') || '').trim()
+    const email = String(form.get('email') || '').trim().toLowerCase()
+    const phone = String(form.get('phone') || '').trim() || null
+    const college = String(form.get('college') || '').trim()
+    const course = String(form.get('course') || '').trim()
+    const year = String(form.get('year') || '').trim()
+    const motivation = String(form.get('motivation') || '').trim()
+    if (motivation.length < 20) {
+      setError('Please write at least 20 characters explaining why you would like to join SALTICOR.')
+      return
+    }
+    const gh = normalizeUrl(String(form.get('github') || ''), 'GitHub URL')
+    if (gh.err) { setError(gh.err); return }
+    const li = normalizeUrl(String(form.get('linkedin') || ''), 'LinkedIn URL')
+    if (li.err) { setError(li.err); return }
+
     setBusy(true)
     const interests = String(form.get('interests') || '')
       .split(',')
@@ -1227,23 +1263,45 @@ function Join() {
       .split(',')
       .map(x => x.trim())
       .filter(Boolean)
-    const { error: submitError } = await supabase.from('membership_applications').insert({
-      full_name: form.get('name'),
-      email: form.get('email'),
-      contact_number: form.get('phone'),
-      college: form.get('college'),
-      course: form.get('course'),
-      current_year: form.get('year'),
-      technical_interests: interests,
-      skills,
-      github_url: form.get('github') || null,
-      linkedin_url: form.get('linkedin') || null,
-      motivation: form.get('motivation'),
-      privacy_consent: true,
-    })
-    setBusy(false)
-    if (submitError) setError(submitError.message)
-    else setSubmitted(true)
+
+    try {
+      const { error: submitError } = await supabase.from('membership_applications').insert({
+        full_name: fullName,
+        email,
+        contact_number: phone,
+        college,
+        course,
+        current_year: year,
+        technical_interests: interests,
+        skills,
+        github_url: gh.value,
+        linkedin_url: li.value,
+        motivation,
+        privacy_consent: true,
+      })
+      if (submitError) {
+        if (submitError.code === '23505') {
+          setError('A pending application already exists for this email address. Please wait for review.')
+        } else {
+          setError('Could not submit application: ' + submitError.message)
+        }
+        return
+      }
+      // Best-effort admin notification via Worker (never blocks a saved DB application)
+      const apiBase = getApiBase()
+      if (apiBase) {
+        void fetch(apiBase + '/api/public/join-application', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ full_name: fullName, college, course, current_year: year }),
+        }).catch(() => undefined)
+      }
+      setSubmitted(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Network error while submitting application.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -1507,6 +1565,7 @@ function NotFound() {
 export default function App() {
   return (
     <PageFrame>
+      <RouteSeo />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/about" element={<About />} />
@@ -1526,6 +1585,9 @@ export default function App() {
         <Route path="/invite" element={<InviteAcceptPage />} />
         <Route path="/verify" element={<VerifyPage />} />
         <Route path="/verify/:token" element={<VerifyPage />} />
+        <Route path="/verify-learner/:learnerId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading verification…</div></div>}><VerifyLearnerPage /></Suspense>} />
+        <Route path="/learner-exam" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
+        <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />

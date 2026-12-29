@@ -10,6 +10,8 @@ export interface Env {
   EMAIL_PROVIDER?: 'supabase' | 'resend'
   RESEND_API_KEY?: string
   RESEND_FROM_EMAIL?: string
+  ADMIN_NOTIFY_EMAIL?: string
+  GEMINI_API_KEY?: string
   SITE_URL: string
   FOUNDER_ALLOWED_EMAIL?: string
 }
@@ -1617,6 +1619,184 @@ export default {
         triggeredBy: founder.uid,
       })
       return json({ ok: emailResult.status === 'sent', status: emailResult.status }, 200, origin)
+    }
+
+    // Public notification hook triggered AFTER a Join SALTICOR application is saved in Supabase.
+    // Never fakes email delivery: reports explicit status if admin email secrets are unconfigured.
+    if (request.method === 'POST' && path === '/api/public/join-application') {
+      const rlKey = `join-app:${request.headers.get('cf-connecting-ip') ?? 'local'}`
+      if (!checkRateLimit(rlKey, 8, 10 * 60 * 1000)) {
+        return json({ error: 'Too many requests. Please try again later.' }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        full_name?: string
+        college?: string
+        course?: string
+        current_year?: string
+      }
+      const fullName = String(body.full_name ?? '').trim().slice(0, 140)
+      const college = String(body.college ?? '').trim().slice(0, 180)
+      const course = String(body.course ?? '').trim().slice(0, 140)
+      const currentYear = String(body.current_year ?? '').trim().slice(0, 60)
+      if (!fullName || !college) {
+        return json({ error: 'Invalid application notification payload.' }, 400, origin)
+      }
+
+      const adminEmail = env.ADMIN_NOTIFY_EMAIL?.trim()
+      if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL || !adminEmail) {
+        return json(
+          {
+            ok: true,
+            notified: false,
+            notification_status: 'not_configured',
+            message: 'Application saved in database. Administrator email notification is not configured (requires RESEND_API_KEY, RESEND_FROM_EMAIL, ADMIN_NOTIFY_EMAIL).',
+          },
+          200,
+          origin,
+        )
+      }
+
+      const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      const safeSiteUrl = resolveSiteUrl(env)
+      const emailResult = await sendResendEmail(env, {
+        to: adminEmail,
+        subject: `[SALTICOR] New Learner Application — ${fullName}`,
+        html: `<p>A new <strong>Join SALTICOR</strong> learner application was saved and is awaiting review in the Founder Admin Console.</p>
+<p><strong>Applicant:</strong> ${esc(fullName)}<br/>
+<strong>Institution:</strong> ${esc(college)}<br/>
+<strong>Course / Year:</strong> ${esc(course)} (${esc(currentYear)})</p>
+<p>Review privately at <a href="${safeSiteUrl}/admin">${safeSiteUrl}/admin</a> (Learners tab).</p>`,
+        template: 'join_application_admin_notify',
+      })
+      return json(
+        {
+          ok: true,
+          notified: emailResult.status === 'sent',
+          notification_status: emailResult.status,
+        },
+        200,
+        origin,
+      )
+    }
+
+    // Founder-only AI Exam Question Generator (₹0 budget Gemini free tier via Worker secret GEMINI_API_KEY)
+    if (request.method === 'POST' && path === '/api/admin/generate-exam-questions') {
+      const founder = await requireFounder(request, env, origin)
+      if (founder instanceof Response) return founder
+
+      const body = (await request.json().catch(() => ({}))) as {
+        department?: string
+        difficulty?: string
+        question_type?: 'mcq' | 'theory' | 'terminal' | 'mixed'
+        count?: number
+      }
+      const department = String(body.department ?? 'cybersecurity').trim().slice(0, 60)
+      const difficulty = String(body.difficulty ?? 'basic').trim().slice(0, 30)
+      const qType = ['mcq', 'theory', 'terminal', 'mixed'].includes(String(body.question_type))
+        ? String(body.question_type)
+        : 'mixed'
+      const count = Math.min(10, Math.max(1, Number(body.count) || 5))
+
+      if (!env.GEMINI_API_KEY?.trim()) {
+        return json(
+          {
+            ok: false,
+            ai_status: 'not_configured',
+            message:
+              'GEMINI_API_KEY is not configured in Cloudflare Worker secrets yet. Add it using: npx wrangler secret put GEMINI_API_KEY --config worker/wrangler.worker.toml',
+          },
+          200,
+          origin,
+        )
+      }
+
+      const prompt = `Generate exactly ${count} ${difficulty}-level assessment questions for the department "${department}".
+Question type requirement: ${qType} (if "mixed", include a balanced mix of "mcq", "theory", and "terminal").
+Return STRICT JSON array only (no markdown fences) where each item matches:
+- For "mcq": { "question_type": "mcq", "question_text": string, "options": [string, string, string, string], "correct_option_index": 0|1|2|3, "difficulty": "${difficulty}" }
+- For "theory": { "question_type": "theory", "question_text": string, "expected_keywords": [string, ...], "min_keywords_match": 2, "difficulty": "${difficulty}" }
+- For "terminal": { "question_type": "terminal", "question_text": string, "terminal_prompt": "salticor@exam:~$" | "sql>" | ">>>", "sandbox_kind": "linux"|"sql"|"python"|"js", "expected_command_pattern": string, "expected_keywords": [string, ...], "min_keywords_match": 1, "difficulty": "${difficulty}" }
+Keep questions strictly beginner-friendly, practical, and free of harmful or exploit instructions.`
+
+      try {
+        const aiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY.trim())}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
+            }),
+          },
+        )
+        if (!aiRes.ok) {
+          return json({ ok: false, ai_status: 'provider_error', error: `Gemini API returned HTTP ${aiRes.status}` }, 502, origin)
+        }
+        const aiJson = (await aiRes.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+        }
+        const rawText = aiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? '[]'
+        const parsed = JSON.parse(rawText) as unknown
+        if (!Array.isArray(parsed)) {
+          return json({ ok: false, ai_status: 'invalid_output', error: 'AI response was not a JSON array.' }, 502, origin)
+        }
+
+        const sanitized = parsed
+          .slice(0, count)
+          .map(item => {
+            if (!item || typeof item !== 'object') return null
+            const q = item as Record<string, unknown>
+            const t = String(q.question_type ?? '')
+            const text = String(q.question_text ?? '').trim()
+            if (text.length < 5) return null
+            if (t === 'mcq') {
+              const opts = Array.isArray(q.options) ? q.options.map(o => String(o).trim()).filter(Boolean) : []
+              const idx = Number(q.correct_option_index)
+              if (opts.length !== 4 || !Number.isInteger(idx) || idx < 0 || idx > 3) return null
+              return { department, question_type: 'mcq', difficulty, question_text: text, options: opts, correct_option_index: idx }
+            }
+            if (t === 'theory') {
+              const kws = Array.isArray(q.expected_keywords) ? q.expected_keywords.map(k => String(k).trim().toLowerCase()).filter(Boolean) : []
+              if (kws.length === 0) return null
+              return {
+                department,
+                question_type: 'theory',
+                difficulty,
+                question_text: text,
+                expected_keywords: kws,
+                min_keywords_match: Math.min(kws.length, Math.max(1, Number(q.min_keywords_match) || 2)),
+              }
+            }
+            if (t === 'terminal') {
+              const sk = ['linux', 'sql', 'python', 'js'].includes(String(q.sandbox_kind)) ? String(q.sandbox_kind) : 'linux'
+              const pat = String(q.expected_command_pattern ?? '').trim().toLowerCase()
+              const kws = Array.isArray(q.expected_keywords) ? q.expected_keywords.map(k => String(k).trim().toLowerCase()).filter(Boolean) : []
+              if (!pat && kws.length === 0) return null
+              return {
+                department,
+                question_type: 'terminal',
+                difficulty,
+                question_text: text,
+                terminal_prompt: String(q.terminal_prompt ?? 'salticor@exam:~$').slice(0, 32),
+                sandbox_kind: sk,
+                expected_command_pattern: pat || kws[0],
+                expected_keywords: kws,
+                min_keywords_match: Math.max(1, Number(q.min_keywords_match) || 1),
+              }
+            }
+            return null
+          })
+          .filter(Boolean)
+
+        return json({ ok: true, ai_status: 'generated', questions: sanitized }, 200, origin)
+      } catch (err) {
+        return json(
+          { ok: false, ai_status: 'error', error: err instanceof Error ? err.message : 'Failed to parse AI output.' },
+          500,
+          origin,
+        )
+      }
     }
 
     return json({ error: 'Route not found' }, 404, origin)

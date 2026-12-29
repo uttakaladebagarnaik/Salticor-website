@@ -25,9 +25,9 @@ export const foundingMembers: PublicMember[] = [
   },
   {
     id: 'SLC-F002', name: 'Tejasmita Das', designation: 'Cybersecurity Associate', photo: '/assets/members/tejasmita.jpg',
-    tagline: 'Think Secure. Communicate Strong. Innovate Fearlessly.',
+    tagline: 'Think Secure. Build Resiliently. Innovate Fearlessly.',
     bio: 'Tejasmita Das is a technology enthusiast interested in cybersecurity, digital safety and emerging technologies. She values communication, teamwork and collaboration, and is learning how responsible technology can help create a safer digital future.',
-    interests: ['Cybersecurity & Information Security', 'Ethical Hacking & Digital Safety', 'Network Security Fundamentals', 'Emerging Technologies', 'Communication & Collaboration', 'Problem-Solving'],
+    interests: ['C Programming', 'Python Programming', 'Java', 'SQL', 'Web Development', 'Cybersecurity', 'Cloud Security', 'AI in Cybersecurity'],
     vision: 'Develop strong cybersecurity knowledge and contribute to a safer, more secure digital environment.',
   },
   {
@@ -42,7 +42,7 @@ export const foundingMembers: PublicMember[] = [
     id: 'SLC-F004', name: 'Pratyush Swain', designation: 'Software Development Associate', photo: '/assets/members/pratyush-swain.jpeg',
     tagline: 'Code. Create. Innovate. Repeat.',
     bio: 'Pratyush Swain is a B.Tech student and aspiring Software Developer who enjoys exploring programming languages, learning how technology works and building problem-solving skills through practice. He is currently learning C, Python and Web Development.',
-    interests: ['Software Development', 'C & Python Programming', 'Web Development', 'Coding & Problem-Solving', 'Emerging Technologies'],
+    interests: ['Programming', 'Software Development', 'Web Development'],
     vision: 'Become a skilled Software Developer, build practical projects and keep growing with technology.',
     institution: 'Nalanda Institute of Technology, Bhubaneswar',
   },

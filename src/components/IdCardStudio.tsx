@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import QRCode from 'qrcode'
-import { Check, Download, Eraser, Image as ImageIcon, Printer, RotateCw, Save, ShieldCheck, Upload } from 'lucide-react'
+import { Check, Download, Eraser, Image as ImageIcon, Loader2, Printer, RotateCw, Save, ShieldCheck, Upload } from 'lucide-react'
 import { supabase } from '../supabase'
 import {
   DEFAULT_LAYOUT_CONFIG,
@@ -52,7 +52,7 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 async function loadSafeImage(src: string): Promise<HTMLImageElement | null> {
   if (!src) return null
-  if (src.startsWith('data:')) {
+  if (src.startsWith('data:') || src.startsWith('blob:')) {
     return new Promise(resolve => {
       const el = new Image()
       el.onload = () => resolve(el)
@@ -60,25 +60,37 @@ async function loadSafeImage(src: string): Promise<HTMLImageElement | null> {
       el.src = src
     })
   }
-  let objectUrl: string | null = null
-  try {
-    const res = await fetch(src, { mode: 'cors', cache: 'no-store' })
-    if (res.ok) {
-      const blob = await res.blob()
-      objectUrl = URL.createObjectURL(blob)
-      const img = await new Promise<HTMLImageElement | null>(resolve => {
-        const el = new Image()
-        el.onload = () => resolve(el)
-        el.onerror = () => resolve(null)
-        el.src = objectUrl!
-      })
-      if (img) return img
+
+  // Prefer CORS fetch -> same-origin blob: URL so canvas export (toDataURL) is never tainted.
+  const fetchAttempts: RequestInit[] = [
+    { mode: 'cors', credentials: 'omit', cache: 'no-store' },
+    { mode: 'cors', credentials: 'omit' },
+  ]
+  for (const init of fetchAttempts) {
+    let objectUrl: string | null = null
+    try {
+      const res = await fetch(src, init)
+      if (res.ok) {
+        const blob = await res.blob()
+        objectUrl = URL.createObjectURL(blob)
+        const img = await new Promise<HTMLImageElement | null>(resolve => {
+          const el = new Image()
+          el.onload = () => resolve(el)
+          el.onerror = () => resolve(null)
+          el.src = objectUrl!
+        })
+        if (img) {
+          window.setTimeout(() => URL.revokeObjectURL(objectUrl!), 8000)
+          return img
+        }
+        URL.revokeObjectURL(objectUrl)
+      }
+    } catch {
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  } catch {
-    // Fallback
-  } finally {
-    if (objectUrl) window.setTimeout(() => URL.revokeObjectURL(objectUrl!), 4000)
   }
+
+  // Final fallback strictly with crossOrigin='anonymous' so a blocked host fails cleanly instead of tainting canvas.
   return new Promise(resolve => {
     const el = new Image()
     el.crossOrigin = 'anonymous'
@@ -86,6 +98,76 @@ async function loadSafeImage(src: string): Promise<HTMLImageElement | null> {
     el.onerror = () => resolve(null)
     el.src = src
   })
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.rel = 'noopener'
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  window.setTimeout(() => {
+    anchor.remove()
+    URL.revokeObjectURL(url)
+  }, 5000)
+}
+
+function canvasToPngDataUrl(canvas: HTMLCanvasElement, sideLabel: string): string {
+  try {
+    return canvas.toDataURL('image/png', 1.0)
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'Canvas export blocked'
+    throw new Error(`Could not export card ${sideLabel} image (${reason}). Check that all uploaded images allow CORS access.`)
+  }
+}
+
+function sanitizeFilenameId(raw: string): string {
+  return (raw || 'MEMBER').trim().replace(/[^A-Za-z0-9_-]+/g, '_')
+}
+
+function drawCropMarks(
+  pdf: {
+    setDrawColor: (r: number, g: number, b: number) => void
+    setLineWidth: (w: number) => void
+    setLineDashPattern?: (pattern: number[], phase: number) => void
+    line: (x1: number, y1: number, x2: number, y2: number) => void
+    rect: (x: number, y: number, w: number, h: number, style?: string) => void
+  },
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  const gap = 1.5
+  const len = 5.5
+  pdf.setDrawColor(180, 180, 180)
+  pdf.setLineWidth(0.18)
+  if (typeof pdf.setLineDashPattern === 'function') {
+    pdf.setLineDashPattern([1.5, 1.5], 0)
+  }
+  pdf.rect(x, y, w, h, 'S')
+  if (typeof pdf.setLineDashPattern === 'function') {
+    pdf.setLineDashPattern([], 0)
+  }
+
+  // Solid black registration crop marks at all 4 corners
+  pdf.setDrawColor(20, 20, 20)
+  pdf.setLineWidth(0.28)
+  // Top-left
+  pdf.line(x - gap - len, y, x - gap, y)
+  pdf.line(x, y - gap - len, x, y - gap)
+  // Top-right
+  pdf.line(x + w + gap, y, x + w + gap + len, y)
+  pdf.line(x + w, y - gap - len, x + w, y - gap)
+  // Bottom-left
+  pdf.line(x - gap - len, y + h, x - gap, y + h)
+  pdf.line(x, y + h + gap, x, y + h + gap + len)
+  // Bottom-right
+  pdf.line(x + w + gap, y + h, x + w + gap + len, y + h)
+  pdf.line(x + w, y + h + gap, x + w, y + h + gap + len)
 }
 
 function chamferPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: number) {
@@ -185,6 +267,138 @@ function drawStyledText(ctx: CanvasRenderingContext2D, text: string, st: TextSty
   ctx.restore()
 }
 
+function normalizeSkills(raw?: string[] | null): string[] {
+  if (!raw || raw.length === 0) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue
+    const parts = entry.split(/[,;|]/g)
+    for (const part of parts) {
+      const cleaned = part.replace(/\s+/g, ' ').trim()
+      if (!cleaned) continue
+      const key = cleaned.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(cleaned)
+    }
+  }
+  return out
+}
+
+function wrapSkillsIntoLines(
+  ctx: CanvasRenderingContext2D,
+  items: string[],
+  maxWidth: number,
+  separator = ', ',
+): string[] | null {
+  if (items.length === 0) return []
+  const lines: string[] = []
+  let current = ''
+  for (const item of items) {
+    const candidate = current ? `${current}${separator}${item}` : item
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate
+    } else if (!current) {
+      // Single skill exceeds one line: split by words
+      const words = item.split(' ')
+      let wordLine = ''
+      for (const word of words) {
+        const nextWordLine = wordLine ? `${wordLine} ${word}` : word
+        if (ctx.measureText(nextWordLine).width <= maxWidth) {
+          wordLine = nextWordLine
+        } else {
+          if (wordLine) lines.push(wordLine)
+          if (lines.length >= 2) return null
+          if (ctx.measureText(word).width > maxWidth) return null
+          wordLine = word
+        }
+      }
+      current = wordLine
+    } else {
+      lines.push(current)
+      if (lines.length >= 2) return null
+      if (ctx.measureText(item).width > maxWidth) return null
+      current = item
+    }
+  }
+  if (current) lines.push(current)
+  return lines.length <= 2 ? lines : null
+}
+
+function layoutSkillsText(
+  ctx: CanvasRenderingContext2D,
+  rawSkills: string[] | null | undefined,
+  maxWidth: number,
+  fontFamily: string,
+  fontWeight: string,
+): { lines: string[]; fontSize: number } {
+  const skills = normalizeSkills(rawSkills)
+  if (skills.length === 0) return { lines: [], fontSize: 16 }
+
+  const preferredSize = 17
+  const minSize = 14.5
+
+  // 1) Try to show ALL skills naturally within 2 lines at the largest readable size
+  for (let size = preferredSize; size >= minSize; size -= 0.5) {
+    ctx.font = `${fontWeight} ${size}px ${fontFamily}`
+    const fitted = wrapSkillsIntoLines(ctx, skills, maxWidth)
+    if (fitted) {
+      return { lines: fitted, fontSize: size }
+    }
+  }
+
+  // 2) Intentional shortened display at minSize (never shrink below readable minimum)
+  ctx.font = `${fontWeight} ${minSize}px ${fontFamily}`
+  for (let count = skills.length - 1; count >= 1; count--) {
+    const remaining = skills.length - count
+    const suffix = `+${remaining} more`
+    const subset = skills.slice(0, count)
+    // Try appending " +N more" to the last item or as a separate trailing label
+    const last = subset[subset.length - 1]
+    const withSuffix = [...subset.slice(0, -1), `${last} ${suffix}`]
+    const fitted = wrapSkillsIntoLines(ctx, withSuffix, maxWidth)
+    if (fitted) {
+      return { lines: fitted, fontSize: minSize }
+    }
+  }
+
+  // 3) Extreme single long skill fallback: wrap up to 2 lines and ellipsis only if needed
+  const single = skills[0]
+  const moreTag = skills.length > 1 ? ` +${skills.length - 1} more` : ''
+  const target = `${single}${moreTag}`
+  const words = target.split(' ')
+  const lines: string[] = []
+  let line = ''
+  for (const w of words) {
+    const cand = line ? `${line} ${w}` : w
+    if (ctx.measureText(cand).width <= maxWidth) {
+      line = cand
+    } else {
+      if (line) lines.push(line)
+      if (lines.length === 1) {
+        // Fill second line with safe ellipsis if still overflowing
+        let clipped = w
+        while (clipped.length > 1 && ctx.measureText(`${clipped}…`).width > maxWidth) {
+          clipped = clipped.slice(0, -1)
+        }
+        lines.push(`${clipped}…`)
+        return { lines, fontSize: minSize }
+      }
+      line = w
+    }
+  }
+  if (line && lines.length < 2) lines.push(line)
+  if (lines.length === 0) {
+    let clipped = single
+    while (clipped.length > 1 && ctx.measureText(`${clipped}…`).width > maxWidth) {
+      clipped = clipped.slice(0, -1)
+    }
+    lines.push(`${clipped}…`)
+  }
+  return { lines: lines.slice(0, 2), fontSize: minSize }
+}
+
 function drawAutoFitPillValue(ctx: CanvasRenderingContext2D, text: string, st: TextStyleConfig, maxRight: number, accent: string) {
   if (!st.visible) return
   const padX = 14
@@ -266,10 +480,13 @@ export function IdCardStudio({
   const [locationText, setLocationText] = useState(DEFAULT_LAYOUT_CONFIG.locationText)
 
   const [busy, setBusy] = useState(false)
-  const [busyExport, setBusyExport] = useState(false)
+  const [exportMode, setExportMode] = useState<'digital_pdf' | 'physical_pvc' | null>(null)
+  const [exportMessage, setExportMessage] = useState('')
+  const [exportError, setExportError] = useState('')
   const [saveMessage, setSaveMessage] = useState('')
   const [saveError, setSaveError] = useState('')
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
+  const busyExport = exportMode !== null
 
   const memberSince = member.member_since ?? (member.issue_date ? member.issue_date.slice(0, 4) : String(new Date().getFullYear()))
   const issueDate = member.issue_date ?? new Date().toISOString().slice(0, 10)
@@ -415,38 +632,54 @@ export function IdCardStudio({
     ctx.fillStyle = layout.accent; ctx.fillRect(layout.texts.member_name.x, layout.texts.member_name.y + 12, Math.max(180, qrSafeRight - layout.texts.member_name.x), 2.5)
     drawStyledText(ctx, member.designation, layout.texts.designation)
 
-    drawRowIcon(ctx, 'id', layout.texts.member_id_label.x - 34, layout.texts.member_id_label.y - 5)
-    drawStyledText(ctx, 'MEMBER ID', layout.texts.member_id_label)
-    drawAutoFitPillValue(ctx, member.member_id, layout.texts.member_id_value, qrSafeRight, layout.accent)
+    // Carefully spaced metadata rows to give SKILLS generous 2-line readability without overlapping QR or other rows
+    const rowLabelX = layout.texts.member_id_label.x
+    const idRowY = 314
+    const skillsRowY = 362
+    const sinceRowY = 428
+    const accessRowY = 474
 
-    drawRowIcon(ctx, 'dept', layout.texts.department_label.x - 34, layout.texts.department_label.y - 5)
-    drawStyledText(ctx, 'SKILLS', layout.texts.department_label)
-    const skillsLabel = member.skills && member.skills.length > 0 ? member.skills.join(', ').trim() : ''
-    if (skillsLabel) {
+    drawRowIcon(ctx, 'id', rowLabelX - 34, idRowY - 5)
+    drawStyledText(ctx, 'MEMBER ID', { ...layout.texts.member_id_label, y: idRowY })
+    drawAutoFitPillValue(ctx, member.member_id, { ...layout.texts.member_id_value, y: idRowY - 4 }, qrSafeRight, layout.accent)
+
+    drawRowIcon(ctx, 'dept', rowLabelX - 34, skillsRowY - 5)
+    drawStyledText(ctx, 'SKILLS', { ...layout.texts.department_label, x: rowLabelX, y: skillsRowY })
+    if (layout.texts.department_value.visible) {
       const sv = layout.texts.department_value
-      const maxSkillW = Math.max(80, Math.min(sv.width, qrSafeRight - sv.x))
-      ctx.save()
-      let skillSize = sv.fontSize
-      const minSkillSize = 11
-      ctx.font = `${sv.italic ? 'italic ' : ''}${sv.fontWeight} ${skillSize}px ${sv.fontFamily}`
-      while (measureSpacedText(ctx, skillsLabel, sv.letterSpacing) > maxSkillW && skillSize > minSkillSize) {
-        skillSize = Math.max(minSkillSize, skillSize - 0.5)
-        ctx.font = `${sv.italic ? 'italic ' : ''}${sv.fontWeight} ${skillSize}px ${sv.fontFamily}`
+      const skillsStartX = rowLabelX + 92 // 432px — clears "SKILLS" label (~62px) with generous breathing room
+      const maxSkillW = Math.max(120, qrSafeRight - 8 - skillsStartX)
+      const skillFontFamily = sv.fontFamily || 'sans-serif'
+      const skillFontWeight = '700'
+      const { lines: skillLines, fontSize: skillSize } = layoutSkillsText(
+        ctx,
+        member.skills,
+        maxSkillW,
+        skillFontFamily,
+        skillFontWeight,
+      )
+      if (skillLines.length > 0) {
+        ctx.save()
+        ctx.font = `${skillFontWeight} ${skillSize}px ${skillFontFamily}`
+        ctx.fillStyle = sv.color || '#eef4fc'
+        ctx.textAlign = 'left'
+        const lineHeight = Math.round(skillSize * 1.32)
+        const baseY = skillLines.length === 1 ? skillsRowY + 1 : skillsRowY - 3
+        for (let i = 0; i < skillLines.length; i++) {
+          ctx.fillText(skillLines[i], skillsStartX, baseY + i * lineHeight)
+        }
+        ctx.restore()
       }
-      ctx.fillStyle = sv.color
-      ctx.textAlign = sv.align
-      ctx.fillText(skillsLabel, sv.x, sv.y, maxSkillW)
-      ctx.restore()
     }
 
-    drawRowIcon(ctx, 'since', layout.texts.member_since_label.x - 34, layout.texts.member_since_label.y - 5)
-    drawStyledText(ctx, 'MEMBER SINCE', layout.texts.member_since_label)
-    drawStyledText(ctx, memberSince, layout.texts.member_since_value)
+    drawRowIcon(ctx, 'since', rowLabelX - 34, sinceRowY - 5)
+    drawStyledText(ctx, 'MEMBER SINCE', { ...layout.texts.member_since_label, x: rowLabelX, y: sinceRowY })
+    drawStyledText(ctx, memberSince, { ...layout.texts.member_since_value, y: sinceRowY + 2 })
 
     if (member.access_level) {
-      drawRowIcon(ctx, 'access', layout.texts.access_level_label.x - 34, layout.texts.access_level_label.y - 5)
-      drawStyledText(ctx, 'ACCESS LEVEL', layout.texts.access_level_label)
-      drawAutoFitPillValue(ctx, member.access_level.toUpperCase(), layout.texts.access_level_value, qrSafeRight, layout.accent)
+      drawRowIcon(ctx, 'access', rowLabelX - 34, accessRowY - 5)
+      drawStyledText(ctx, 'ACCESS LEVEL', { ...layout.texts.access_level_label, x: rowLabelX, y: accessRowY })
+      drawAutoFitPillValue(ctx, member.access_level.toUpperCase(), { ...layout.texts.access_level_value, y: accessRowY - 4 }, qrSafeRight, layout.accent)
     }
 
     ctx.fillStyle = 'rgba(195,212,235,0.28)'; ctx.fillRect(qrSafeRight + 10, 224, 1.5, 210)
@@ -512,7 +745,7 @@ export function IdCardStudio({
     drawStyledText(ctx, 'ORGANIZATION DETAILS', layout.texts.back_org_heading)
     drawStyledText(ctx, 'A student-led technology organization driven by\ncuriosity, cybersecurity, AI and innovation.', layout.texts.back_org_desc)
     drawStyledText(ctx, 'VERIFICATION INSTRUCTIONS', layout.texts.back_instructions_heading)
-    drawStyledText(ctx, '• Scan FRONT QR to verify this member live.\n• Scan BACK QR to open the official website.', layout.texts.back_instructions)
+    drawStyledText(ctx, '• Scan FRONT QR to verify this member live.\n• Scan BACK QR to view public portfolio.', layout.texts.back_instructions)
     drawStyledText(ctx, 'OFFICIAL WEBSITE', layout.texts.back_website_label)
     drawStyledText(ctx, website, layout.texts.back_website_value)
     drawStyledText(ctx, 'ISSUE DATE', layout.texts.back_issue_label)
@@ -520,14 +753,17 @@ export function IdCardStudio({
     drawStyledText(ctx, 'Valid while membership status is ACTIVE.', layout.texts.back_validity)
 
     const bqs = layout.backQrSize; const bqx = CARD_W - 60 - bqs; const bqy = 190
-    const siteQrData = await QRCode.toDataURL(OFFICIAL_HOMEPAGE_URL, { width: 520, margin: 1, color: { dark: '#04060b', light: '#ffffff' } })
-    const siteQrImg = await loadSafeImage(siteQrData)
-    if (siteQrImg) {
+    // Dynamic member-specific public Portfolio QR (keeps front verification QR untouched!)
+    const portfolioOrigin = (typeof window !== 'undefined' ? window.location.origin : OFFICIAL_HOMEPAGE_URL).replace(/\/+$/, '')
+    const memberPortfolioUrl = `${portfolioOrigin}/portfolio/${encodeURIComponent(member.member_id)}`
+    const portfolioQrData = await QRCode.toDataURL(memberPortfolioUrl, { width: 520, margin: 1, color: { dark: '#04060b', light: '#ffffff' } })
+    const portfolioQrImg = await loadSafeImage(portfolioQrData)
+    if (portfolioQrImg) {
       ctx.fillStyle = '#ffffff'; ctx.fillRect(bqx, bqy, bqs, bqs)
-      ctx.drawImage(siteQrImg, bqx + 7, bqy + 7, bqs - 14, bqs - 14)
+      ctx.drawImage(portfolioQrImg, bqx + 7, bqy + 7, bqs - 14, bqs - 14)
       ctx.strokeStyle = layout.accent; ctx.lineWidth = 2.6; ctx.strokeRect(bqx, bqy, bqs, bqs)
     }
-    drawStyledText(ctx, 'OFFICIAL WEBSITE QR', layout.texts.back_qr_caption)
+    drawStyledText(ctx, 'MEMBER PORTFOLIO QR', layout.texts.back_qr_caption)
 
     const { x: sx, y: sy, w: sw, h: sh } = layout.sigPos
     if (signatureUrl) {
@@ -701,28 +937,107 @@ export function IdCardStudio({
   }
 
   const exportPdf = async (mode: 'digital_pdf' | 'physical_pvc') => {
-    if (!frontRef.current || !backRef.current) return
-    setBusyExport(true)
-    await renderFront(frontRef.current)
-    await renderBack(backRef.current)
-    const frontImg = frontRef.current.toDataURL('image/png', 1.0)
-    const backImg = backRef.current.toDataURL('image/png', 1.0)
-    const { jsPDF } = await import('jspdf')
-    if (mode === 'digital_pdf') {
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [CR80_W_MM, CR80_H_MM] })
-      pdf.addImage(frontImg, 'PNG', 0, 0, CR80_W_MM, CR80_H_MM)
-      pdf.addPage([CR80_W_MM, CR80_H_MM], 'landscape'); pdf.addImage(backImg, 'PNG', 0, 0, CR80_W_MM, CR80_H_MM)
-      pdf.save(`${member.member_id}-digital-id-card.pdf`)
-    } else {
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
-      pdf.setFontSize(12); pdf.text(`SALTICOR — CR80 PVC Print Sheet (300 DPI) · ${member.member_id}`, 20, 22)
-      const x = 62
-      pdf.setFontSize(8); pdf.text('FRONT', x, 46); pdf.addImage(frontImg, 'PNG', x, 50, CR80_W_MM, CR80_H_MM)
-      pdf.text('BACK', x, 128); pdf.addImage(backImg, 'PNG', x, 132, CR80_W_MM, CR80_H_MM)
-      pdf.save(`${member.member_id}-pvc-print-cr80.pdf`)
+    if (exportMode !== null) return
+    setExportMode(mode)
+    setExportError('')
+    setExportMessage('')
+    try {
+      // Use dedicated offscreen canvases so export never races with live preview renders
+      const offFront = document.createElement('canvas')
+      const offBack = document.createElement('canvas')
+      await renderFront(offFront)
+      await renderBack(offBack)
+
+      const frontImg = canvasToPngDataUrl(offFront, 'front')
+      const backImg = canvasToPngDataUrl(offBack, 'back')
+
+      const { jsPDF } = await import('jspdf')
+      const safeId = sanitizeFilenameId(member.member_id)
+
+      if (mode === 'digital_pdf') {
+        const pdf = new jsPDF({
+          orientation: 'landscape',
+          unit: 'mm',
+          format: [CR80_W_MM, CR80_H_MM],
+          compress: true,
+        })
+        pdf.addImage(frontImg, 'PNG', 0, 0, CR80_W_MM, CR80_H_MM, undefined, 'FAST')
+        pdf.addPage([CR80_W_MM, CR80_H_MM], 'landscape')
+        pdf.addImage(backImg, 'PNG', 0, 0, CR80_W_MM, CR80_H_MM, undefined, 'FAST')
+
+        const filename = `SALTICOR_ID_${safeId}.pdf`
+        const blob = pdf.output('blob')
+        if (!blob || blob.size === 0) {
+          throw new Error('Generated Digital PDF was empty.')
+        }
+        triggerBlobDownload(blob, filename)
+        setExportMessage(`Downloaded ${filename} (2 pages · CR80 85.6 × 54.0 mm).`)
+      } else {
+        const pdf = new jsPDF({
+          orientation: 'portrait',
+          unit: 'mm',
+          format: 'a4',
+          compress: true,
+        })
+        const pageW = pdf.internal.pageSize.getWidth()
+        const x = (pageW - CR80_W_MM) / 2 // 62.2 mm — centered at exact 1:1 CR80 scale
+
+        pdf.setTextColor(20, 24, 34)
+        pdf.setFont('helvetica', 'bold')
+        pdf.setFontSize(13)
+        pdf.text('SALTICOR — CR80 PVC PRINT SHEET (100% SCALE · 600 DPI)', 20, 22)
+
+        pdf.setFont('helvetica', 'normal')
+        pdf.setFontSize(9.5)
+        pdf.setTextColor(80, 88, 104)
+        pdf.text(`Member: ${member.full_name}   |   ID: ${member.member_id}   |   Trim Size: 85.6 × 54.0 mm`, 20, 29)
+        pdf.text('Print at 100% / Actual Size (do NOT scale to fit). Cut along dashed guide using corner crop marks.', 20, 35)
+
+        // FRONT card with exact physical dimensions + crop marks
+        const frontY = 50
+        pdf.setFont('helvetica', 'bold')
+        pdf.setFontSize(8.5)
+        pdf.setTextColor(40, 44, 54)
+        pdf.text('FRONT', x, frontY - 8)
+        drawCropMarks(pdf, x, frontY, CR80_W_MM, CR80_H_MM)
+        pdf.addImage(frontImg, 'PNG', x, frontY, CR80_W_MM, CR80_H_MM, undefined, 'FAST')
+
+        // BACK card with exact physical dimensions + crop marks
+        const backY = 132
+        pdf.text('BACK', x, backY - 8)
+        drawCropMarks(pdf, x, backY, CR80_W_MM, CR80_H_MM)
+        pdf.addImage(backImg, 'PNG', x, backY, CR80_W_MM, CR80_H_MM, undefined, 'FAST')
+
+        // 50 mm scale calibration bar
+        const calY = 216
+        pdf.setDrawColor(20, 20, 20)
+        pdf.setLineWidth(0.35)
+        pdf.line(x, calY, x + 50, calY)
+        for (let mm = 0; mm <= 50; mm += 10) {
+          pdf.line(x + mm, calY - (mm % 50 === 0 ? 3 : 2), x + mm, calY + (mm % 50 === 0 ? 3 : 2))
+        }
+        pdf.setFont('helvetica', 'normal')
+        pdf.setFontSize(7.5)
+        pdf.setTextColor(80, 88, 104)
+        pdf.text('Scale Check: 50 mm (verify with ruler before PVC printing)', x, calY + 7)
+
+        const filename = `SALTICOR_ID_${safeId}_PVC_PRINT.pdf`
+        const blob = pdf.output('blob')
+        if (!blob || blob.size === 0) {
+          throw new Error('Generated Print-Ready PVC PDF was empty.')
+        }
+        triggerBlobDownload(blob, filename)
+        setExportMessage(`Downloaded ${filename} (A4 · exact 85.6 × 54.0 mm with crop marks).`)
+      }
+
+      onIssued?.(mode)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while generating PDF.'
+      console.error('[IdCardStudio] PDF export failed:', err)
+      setExportError(`PDF export failed: ${msg}`)
+    } finally {
+      setExportMode(null)
     }
-    setBusyExport(false)
-    onIssued?.(mode)
   }
 
   return (
@@ -742,13 +1057,18 @@ export function IdCardStudio({
             <RotateCw size={14} /> Show {side === 'front' ? 'Back' : 'Front'}
           </button>
           <button type="button" disabled={busyExport} className="button button-small button-blue" onClick={() => void exportPdf('digital_pdf')}>
-            <Download size={14} /> Digital PDF
+            {exportMode === 'digital_pdf' ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+            {exportMode === 'digital_pdf' ? 'Generating PDF…' : 'Digital PDF'}
           </button>
           <button type="button" disabled={busyExport} className="button button-small button-red" onClick={() => void exportPdf('physical_pvc')}>
-            <Printer size={14} /> Print-Ready PVC PDF
+            {exportMode === 'physical_pvc' ? <Loader2 size={14} className="spin" /> : <Printer size={14} />}
+            {exportMode === 'physical_pvc' ? 'Generating PVC PDF…' : 'Print-Ready PVC PDF'}
           </button>
         </div>
       </div>
+
+      {exportMessage && <div className="success-inline" role="status"><Check size={14} /> {exportMessage}</div>}
+      {exportError && <div className="form-error" role="alert">{exportError}</div>}
 
       {!readOnly && (
         <>
