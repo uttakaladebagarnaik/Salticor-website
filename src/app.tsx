@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   Award,
   Calendar,
-  Check,
   ChevronDown,
   Code2,
   Cpu,
@@ -1205,8 +1204,27 @@ function ContentCollection({ kind }: { kind: 'projects' | 'achievements' | 'even
   )
 }
 
+const EXAM_DOMAINS = [
+  { id: 'cybersecurity', label: 'Cybersecurity', desc: 'Security basics, phishing, auth & Linux' },
+  { id: 'ai_ml', label: 'AI & Machine Learning', desc: 'Supervised learning, prompts & Python basics' },
+  { id: 'software_dev', label: 'Software Development', desc: 'Git, HTTP, logic & terminal basics' },
+  { id: 'data_analytics', label: 'Data Analytics', desc: 'SQL SELECT, data cleaning & charts' },
+  { id: 'general_tech', label: 'General Technology', desc: 'OS, APIs, hardware & web fundamentals' },
+]
+
+function detectBestDomain(interests: string[], course: string): string {
+  const hay = (interests.join(' ') + ' ' + course).toLowerCase()
+  if (/cyber|sec|hack|pentest|linux|network/.test(hay)) return 'cybersecurity'
+  if (/ai|ml|machine|deep|llm|nlp|neural/.test(hay)) return 'ai_ml'
+  if (/data|sql|analytic|excel|bi|stat/.test(hay)) return 'data_analytics'
+  if (/dev|web|app|react|code|software|java|python|full.?stack/.test(hay)) return 'software_dev'
+  return 'general_tech'
+}
+
 function Join() {
   const [submitted, setSubmitted] = useState(false)
+  const [applicantFirstName, setApplicantFirstName] = useState('Learner')
+  const [selectedDomain, setSelectedDomain] = useState('cybersecurity')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -1296,6 +1314,8 @@ function Join() {
           body: JSON.stringify({ full_name: fullName, college, course, current_year: year }),
         }).catch(() => undefined)
       }
+      setApplicantFirstName(fullName.split(/\s+/)[0] || 'Learner')
+      setSelectedDomain(detectBestDomain(interests, course))
       setSubmitted(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Network error while submitting application.')
@@ -1318,14 +1338,70 @@ function Join() {
         copy="Tell us what you’re exploring and what you want to build. Every application is reviewed by authorized SALTICOR leadership."
       />
       {submitted ? (
-        <div className="success-panel">
-          <span>
-            <Check size={22} />
-          </span>
+        <div
+          style={{
+            background: 'linear-gradient(160deg, #08090c 0%, #0f1117 65%, #08090c 100%)',
+            border: '1px solid rgba(255,46,68,0.45)',
+            padding: 28,
+            display: 'grid',
+            gap: 20,
+          }}
+        >
           <div>
-            <Eyebrow>Application received</Eyebrow>
-            <h2>Thanks for reaching out.</h2>
-            <p>Your application is pending review. You’ll hear from the SALTICOR team using the email you provided.</p>
+            <Eyebrow>Welcome · Learner Onboarding</Eyebrow>
+            <h2 style={{ margin: '6px 0 8px' }}>
+              Welcome to SALTICOR — The Cyber Spider, <span style={{ color: '#ff2e44' }}>{applicantFirstName}.</span>
+            </h2>
+            <p style={{ margin: 0, color: '#b9c9de' }}>
+              Your application is saved and pending Founder review. You are starting as a <strong>Learner applicant</strong> (not a core team member). Complete your basic domain assessment below to prepare your profile.
+            </p>
+          </div>
+
+          <div style={{ padding: 16, background: '#06080c', border: '1px solid rgba(200,214,232,0.16)', display: 'grid', gap: 6, fontSize: 13.5, color: '#d5e0ef' }}>
+            <strong style={{ color: '#ff5d73', fontFamily: 'monospace', fontSize: 12 }}>FOCUS-MODE EXAM RULES</strong>
+            <div>• Fullscreen focus mode is required when the exam starts.</div>
+            <div>• Copy, cut, paste, right-click, and DevTools shortcuts are blocked.</div>
+            <div>• Tab switching or exiting fullscreen records a violation; max violations auto-submit.</div>
+            <div>• Server-side countdown timer · Score <strong>70%+</strong> to earn a Verified Learner Badge &amp; Certificate.</div>
+          </div>
+
+          <div>
+            <div style={{ fontFamily: 'monospace', fontSize: 12, color: '#94a8c4', marginBottom: 10 }}>
+              SELECT YOUR PREFERRED DOMAIN
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
+              {EXAM_DOMAINS.map(d => {
+                const activeSel = selectedDomain === d.id
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setSelectedDomain(d.id)}
+                    style={{
+                      textAlign: 'left',
+                      padding: 14,
+                      cursor: 'pointer',
+                      background: activeSel ? 'rgba(255,46,68,0.16)' : '#060a13',
+                      border: '1.5px solid ' + (activeSel ? '#ff2e44' : 'rgba(200,214,232,0.18)'),
+                      color: '#eef3fa',
+                    }}
+                  >
+                    <strong style={{ display: 'block', fontSize: 14, marginBottom: 4 }}>{d.label}</strong>
+                    <span style={{ fontSize: 12, color: '#9db1cc' }}>{d.desc}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+            <Link
+              to={`/learner-exam?domain=${encodeURIComponent(selectedDomain)}&name=${encodeURIComponent(applicantFirstName)}&autostart=1`}
+              className="button button-red"
+            >
+              START AI-GENERATED EXAM <ArrowRight size={15} />
+            </Link>
+            <Link to="/" className="text-button">Return Home</Link>
           </div>
         </div>
       ) : (

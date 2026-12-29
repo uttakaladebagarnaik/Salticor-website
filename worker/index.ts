@@ -1799,6 +1799,222 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
       }
     }
 
+    // Public rate-limited onboarding endpoint: generates a fresh basic AI mixed set (or graceful seed fallback)
+    // and returns ONLY sanitized questions (NEVER correct_option_index, expected_keywords, or expected_command_pattern).
+    if (request.method === 'POST' && path === '/api/public/prepare-domain-exam') {
+      const ALLOWED_DOMAINS = ['cybersecurity', 'ai_ml', 'software_dev', 'data_analytics', 'general_tech'] as const
+      const DOMAIN_TITLES: Record<string, string> = {
+        cybersecurity: 'Cybersecurity Fundamentals Assessment',
+        ai_ml: 'AI & Machine Learning Foundations Assessment',
+        software_dev: 'Software Development Core Assessment',
+        data_analytics: 'Data Analytics Foundations Assessment',
+        general_tech: 'General Technology & Innovation Assessment',
+      }
+
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`prep-exam-ip:${ip}`, 6, 15 * 60 * 1000)) {
+        return json({ error: 'Too many exam preparation requests from this network. Please wait a few minutes.' }, 429, origin)
+      }
+
+      const body = (await request.json().catch(() => ({}))) as {
+        application_id?: string
+        domain?: string
+        applicant_name?: string
+      }
+
+      const domain = String(body.domain ?? 'general_tech').trim().toLowerCase()
+      if (!ALLOWED_DOMAINS.includes(domain as (typeof ALLOWED_DOMAINS)[number])) {
+        return json({ error: 'Invalid domain selected.' }, 400, origin)
+      }
+
+      const appId = String(body.application_id ?? '').trim().slice(0, 80)
+      if (appId && !checkRateLimit(`prep-exam-app:${appId}`, 2, 15 * 60 * 1000)) {
+        return json({ error: 'Rate limit reached for this application. Please wait before preparing another exam.' }, 429, origin)
+      }
+
+      const applicantName = String(body.applicant_name ?? 'Learner Applicant').trim().slice(0, 120) || 'Learner Applicant'
+      const durationMinutes = 15
+      const expiresAt = new Date(Date.now() + durationMinutes * 60 * 1000).toISOString()
+
+      type SanitizedQ = {
+        id: string
+        question_type: 'mcq' | 'theory' | 'terminal'
+        question_text: string
+        shuffled_options?: string[]
+        terminal_prompt?: string
+        sandbox_kind?: 'linux' | 'sql' | 'python' | 'js'
+      }
+
+      const shuffleArr = <T,>(arr: T[]): T[] => {
+        const copy = [...arr]
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1))
+          ;[copy[i], copy[j]] = [copy[j], copy[i]]
+        }
+        return copy
+      }
+
+      let questionSource: 'ai' | 'seed_fallback' = 'seed_fallback'
+      let sanitizedQuestions: SanitizedQ[] = []
+      let storedRowsForDb: Array<Record<string, unknown>> = []
+
+      // 1) Attempt Gemini 2.0 Flash generation if secret is configured
+      if (env.GEMINI_API_KEY?.trim()) {
+        const prompt = `Generate a beginner-friendly mixed assessment for domain "${domain}":
+- 5 basic "mcq" questions (4 options each)
+- 1 basic "theory" question (with expected_keywords)
+- 1 basic "terminal" question (safe simulated command/code)
+Return STRICT JSON array only (no markdown fences) where each item matches:
+- mcq: { "question_type": "mcq", "question_text": string, "options": [string, string, string, string], "correct_option_index": 0|1|2|3, "difficulty": "basic" }
+- theory: { "question_type": "theory", "question_text": string, "expected_keywords": [string, ...], "min_keywords_match": 2, "difficulty": "basic" }
+- terminal: { "question_type": "terminal", "question_text": string, "terminal_prompt": "salticor@exam:~$" | "sql>" | ">>>", "sandbox_kind": "linux"|"sql"|"python"|"js", "expected_command_pattern": string, "expected_keywords": [string, ...], "min_keywords_match": 1, "difficulty": "basic" }`
+
+        try {
+          const aiRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY.trim())}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
+              }),
+            },
+          )
+          if (aiRes.ok) {
+            const aiJson = (await aiRes.json()) as {
+              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+            }
+            const rawText = aiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? '[]'
+            const parsed = JSON.parse(rawText) as unknown
+            if (Array.isArray(parsed)) {
+              for (const item of parsed.slice(0, 7)) {
+                if (!item || typeof item !== 'object') continue
+                const q = item as Record<string, unknown>
+                const t = String(q.question_type ?? '')
+                const text = String(q.question_text ?? '').trim()
+                if (text.length < 5) continue
+
+                const tempId = crypto.randomUUID()
+                if (t === 'mcq') {
+                  const opts = Array.isArray(q.options) ? q.options.map(o => String(o).trim()).filter(Boolean) : []
+                  const idx = Number(q.correct_option_index)
+                  if (opts.length !== 4 || !Number.isInteger(idx) || idx < 0 || idx > 3) continue
+                  storedRowsForDb.push({ department: domain, question_type: 'mcq', difficulty: 'basic', question_text: text, options: opts, correct_option_index: idx, is_enabled: true })
+                  sanitizedQuestions.push({ id: tempId, question_type: 'mcq', question_text: text, shuffled_options: shuffleArr(opts) })
+                } else if (t === 'theory') {
+                  const kws = Array.isArray(q.expected_keywords) ? q.expected_keywords.map(k => String(k).trim().toLowerCase()).filter(Boolean) : []
+                  if (!kws.length) continue
+                  storedRowsForDb.push({ department: domain, question_type: 'theory', difficulty: 'basic', question_text: text, expected_keywords: kws, min_keywords_match: Math.min(kws.length, Math.max(1, Number(q.min_keywords_match) || 2)), is_enabled: true })
+                  sanitizedQuestions.push({ id: tempId, question_type: 'theory', question_text: text })
+                } else if (t === 'terminal') {
+                  const sk = (['linux', 'sql', 'python', 'js'].includes(String(q.sandbox_kind)) ? String(q.sandbox_kind) : 'linux') as 'linux' | 'sql' | 'python' | 'js'
+                  const pat = String(q.expected_command_pattern ?? '').trim().toLowerCase()
+                  const kws = Array.isArray(q.expected_keywords) ? q.expected_keywords.map(k => String(k).trim().toLowerCase()).filter(Boolean) : []
+                  if (!pat && !kws.length) continue
+                  const promptLabel = String(q.terminal_prompt ?? 'salticor@exam:~$').slice(0, 32)
+                  storedRowsForDb.push({ department: domain, question_type: 'terminal', difficulty: 'basic', question_text: text, terminal_prompt: promptLabel, sandbox_kind: sk, expected_command_pattern: pat || kws[0], expected_keywords: kws, min_keywords_match: Math.max(1, Number(q.min_keywords_match) || 1), is_enabled: true })
+                  sanitizedQuestions.push({ id: tempId, question_type: 'terminal', question_text: text, terminal_prompt: promptLabel, sandbox_kind: sk })
+                }
+              }
+
+              if (sanitizedQuestions.length >= 3) {
+                questionSource = 'ai'
+                // Persist AI questions + answers strictly server-side (never returned in HTTP response!)
+                if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+                  await fetch(`${env.SUPABASE_URL}/rest/v1/exam_questions`, {
+                    method: 'POST',
+                    headers: {
+                      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+                      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+                      'Content-Type': 'application/json',
+                      Prefer: 'return=minimal',
+                    },
+                    body: JSON.stringify(storedRowsForDb),
+                  }).catch(() => undefined)
+                }
+              }
+            }
+          }
+        } catch {
+          sanitizedQuestions = []
+          questionSource = 'seed_fallback'
+        }
+      }
+
+      // 2) Graceful fallback to seeded questions in Supabase (still NEVER returns answer columns!)
+      if (sanitizedQuestions.length === 0 && env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+        const dbRes = await fetch(
+          `${env.SUPABASE_URL}/rest/v1/exam_questions?department=eq.${encodeURIComponent(domain)}&is_enabled=eq.true&select=id,question_type,question_text,options,terminal_prompt,sandbox_kind&limit=10`,
+          {
+            headers: {
+              apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+              Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+            },
+          },
+        ).catch(() => null)
+
+        if (dbRes && dbRes.ok) {
+          const rows = (await dbRes.json()) as Array<{
+            id: string
+            question_type?: 'mcq' | 'theory' | 'terminal'
+            question_text: string
+            options?: string[] | null
+            terminal_prompt?: string | null
+            sandbox_kind?: 'linux' | 'sql' | 'python' | 'js' | null
+          }>
+          sanitizedQuestions = shuffleArr(rows).map(r => {
+            const qt = r.question_type ?? 'mcq'
+            if (qt === 'mcq' && Array.isArray(r.options)) {
+              return { id: r.id, question_type: 'mcq', question_text: r.question_text, shuffled_options: shuffleArr(r.options) }
+            }
+            if (qt === 'terminal') {
+              return {
+                id: r.id,
+                question_type: 'terminal',
+                question_text: r.question_text,
+                terminal_prompt: r.terminal_prompt ?? 'salticor@exam:~$',
+                sandbox_kind: r.sandbox_kind ?? 'linux',
+              }
+            }
+            return { id: r.id, question_type: 'theory', question_text: r.question_text }
+          })
+          questionSource = 'seed_fallback'
+        }
+      }
+
+      if (sanitizedQuestions.length === 0) {
+        return json(
+          {
+            ok: false,
+            question_source: 'seed_fallback',
+            error: 'No questions are currently available for this domain. Please try again after the Founder publishes questions or configures GEMINI_API_KEY.',
+          },
+          503,
+          origin,
+        )
+      }
+
+      return json(
+        {
+          ok: true,
+          question_source: questionSource,
+          attempt_id: `onboarding-${crypto.randomUUID()}`,
+          learner_id: appId ? `APPLICANT-${appId.slice(0, 6).toUpperCase()}` : 'APPLICANT',
+          learner_name: applicantName,
+          title: DOMAIN_TITLES[domain] ?? 'SALTICOR Basic Assessment',
+          department: domain,
+          duration_minutes: durationMinutes,
+          pass_percentage: 70,
+          expires_at: expiresAt,
+          max_violations: 3,
+          questions: sanitizedQuestions,
+        },
+        200,
+        origin,
+      )
+    }
+
     return json({ error: 'Route not found' }, 404, origin)
   },
 }

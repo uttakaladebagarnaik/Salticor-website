@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -17,6 +17,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { supabase } from '../supabase'
+import { getApiBase } from '../lib/api'
 import {
   DEFAULT_LEARNER_STUDIO_CONFIG,
   downloadLearnerCertificatePdf,
@@ -130,11 +131,19 @@ function runSandboxCommand(kind: 'linux' | 'sql' | 'python' | 'js', raw: string)
 
 export function LearnerExamPage() {
   const { examId = '' } = useParams()
+  const [searchParams] = useSearchParams()
+  const onboardingDomain = searchParams.get('domain') ?? ''
+  const onboardingName = searchParams.get('name') ?? ''
+  const onboardingApp = searchParams.get('app') ?? ''
+  const autoStart = searchParams.get('autostart') === '1'
 
   const [exams, setExams] = useState<PublishedExam[]>([])
   const [selectedExamId, setSelectedExamId] = useState(examId)
   const [learnerIdInput, setLearnerIdInput] = useState('')
   const [loadingExams, setLoadingExams] = useState(true)
+  const [preparingAi, setPreparingAi] = useState(false)
+  const [questionSource, setQuestionSource] = useState<'ai' | 'seed_fallback' | null>(null)
+  const autoStartedRef = useRef(false)
 
   const [attempt, setAttempt] = useState<ActiveAttempt | null>(null)
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -196,6 +205,29 @@ export function LearnerExamPage() {
     setErrorMsg('')
     try {
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
+      if (current.attempt_id.startsWith('onboarding-')) {
+        setResult({
+          attempt_id: current.attempt_id,
+          learner_id: current.learner_id,
+          learner_name: current.learner_name,
+          college: '',
+          course: current.department,
+          current_year: '',
+          exam_name: current.title,
+          department: current.department,
+          score_percentage: 0,
+          correct_count: 0,
+          total_questions: current.questions.length,
+          pass_percentage: current.pass_percentage,
+          passed: false,
+          status: reason,
+          submitted_at: new Date().toISOString(),
+          assessment_certificate_id: null,
+          verification_token: null,
+        })
+        setAttempt(null)
+        return
+      }
       const { data, error } = await supabase.rpc('submit_learner_exam', {
         p_attempt_id: current.attempt_id,
         p_answers: answersRef.current,
@@ -223,6 +255,17 @@ export function LearnerExamPage() {
       const now = Date.now()
       if (now - violationLockRef.current < 900) return
       violationLockRef.current = now
+
+      if (current.attempt_id.startsWith('onboarding-')) {
+        const nextCount = violations + 1
+        setViolations(nextCount)
+        setWarningMsg(`Focus-mode violation (${type.replace('_', ' ')}). Warning ${nextCount} / ${current.max_violations}.`)
+        if (nextCount >= current.max_violations) {
+          setWarningMsg('Maximum violations reached. Auto-submitting your exam now.')
+          await submitExam('auto_submitted_violation')
+        }
+        return
+      }
 
       const { data, error } = await supabase.rpc('record_exam_violation', {
         p_attempt_id: current.attempt_id,
@@ -289,6 +332,55 @@ export function LearnerExamPage() {
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [attempt, reportViolation])
+
+  const startOnboardingExam = useCallback(async (domain: string, applicantName: string, appId: string) => {
+    const apiBase = getApiBase()
+    if (!apiBase) {
+      setErrorMsg('API endpoint (VITE_API_URL) is not configured for AI exam preparation.')
+      return
+    }
+    setPreparingAi(true)
+    setErrorMsg('')
+    try {
+      try { await document.documentElement.requestFullscreen() } catch { /* warning handled naturally */ }
+      const res = await fetch(`${apiBase}/api/public/prepare-domain-exam`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ application_id: appId || undefined, domain, applicant_name: applicantName || undefined }),
+      })
+      const data = (await res.json().catch(() => ({}))) as ActiveAttempt & {
+        ok?: boolean
+        error?: string
+        question_source?: 'ai' | 'seed_fallback'
+      }
+      if (!res.ok || !data.ok) {
+        if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
+        setErrorMsg(data.error ?? 'Could not prepare your personalized domain assessment.')
+        return
+      }
+      submittedRef.current = false
+      setQuestionSource(data.question_source ?? 'seed_fallback')
+      setAnswers({})
+      setFlagged({})
+      setTermLogs({})
+      setTermDrafts({})
+      setCurrentIndex(0)
+      setViolations(0)
+      setAttempt(data)
+    } catch (err) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
+      setErrorMsg(err instanceof Error ? err.message : 'Network error preparing exam.')
+    } finally {
+      setPreparingAi(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (autoStart && onboardingDomain && !autoStartedRef.current) {
+      autoStartedRef.current = true
+      void startOnboardingExam(onboardingDomain, onboardingName, onboardingApp)
+    }
+  }, [autoStart, onboardingDomain, onboardingName, onboardingApp, startOnboardingExam])
 
   const startExam = async () => {
     setErrorMsg('')
@@ -426,7 +518,7 @@ export function LearnerExamPage() {
           <div>
             <strong style={{ color: '#fff', fontSize: 15 }}>{attempt.title}</strong>
             <div style={{ fontSize: 11.5, color: '#94a8c4', fontFamily: 'monospace' }}>
-              {attempt.department.toUpperCase()} · {attempt.learner_id} · IN PROGRESS
+              {attempt.department.toUpperCase()} · {attempt.learner_id} · IN PROGRESS{questionSource ? ` · ${questionSource === 'ai' ? 'AI SET' : 'SEED SET'}` : ''}
             </div>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', fontFamily: 'monospace', fontSize: 13 }}>
@@ -764,7 +856,15 @@ export function LearnerExamPage() {
             <li>Scoring and 70%+ Verified Badge / Certificate issuance run strictly server-side.</li>
           </ul>
 
-          {loadingExams ? (
+          {preparingAi ? (
+            <div style={{ padding: 24, textAlign: 'center', display: 'grid', gap: 10, justifyItems: 'center' }}>
+              <Loader2 size={28} className="spin" color="#ff2e44" />
+              <strong style={{ color: '#fff' }}>Preparing your personalized domain assessment…</strong>
+              <span style={{ fontSize: 12.5, color: '#94a8c4' }}>
+                Generating basic mixed questions for {onboardingDomain.toUpperCase()}
+              </span>
+            </div>
+          ) : loadingExams ? (
             <div className="loading-state">Loading published assessments…</div>
           ) : (
             <div className="form-grid">
