@@ -133,6 +133,8 @@ export function LearnerExamPage() {
   const { examId = '' } = useParams()
   const [searchParams] = useSearchParams()
   const onboardingDomain = searchParams.get('domain') ?? ''
+  const onboardingSubtrack = searchParams.get('subtrack') ?? ''
+  const onboardingLevel = searchParams.get('level') ?? 'beginner'
   const onboardingName = searchParams.get('name') ?? ''
   const onboardingApp = searchParams.get('app') ?? ''
   const autoStart = searchParams.get('autostart') === '1'
@@ -143,6 +145,7 @@ export function LearnerExamPage() {
   const [loadingExams, setLoadingExams] = useState(true)
   const [preparingAi, setPreparingAi] = useState(false)
   const [questionSource, setQuestionSource] = useState<'ai' | 'seed_fallback' | null>(null)
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null)
   const autoStartedRef = useRef(false)
 
   const [attempt, setAttempt] = useState<ActiveAttempt | null>(null)
@@ -158,6 +161,7 @@ export function LearnerExamPage() {
 
   const [starting, setStarting] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [showConfirmSubmit, setShowConfirmSubmit] = useState(false)
   const [downloadingCert, setDownloadingCert] = useState(false)
   const [result, setResult] = useState<ExamResult | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
@@ -166,9 +170,12 @@ export function LearnerExamPage() {
   const attemptRef = useRef<ActiveAttempt | null>(null)
   const answersRef = useRef<Record<string, string>>({})
   const violationLockRef = useRef(0)
+  const violationsRef = useRef(0)
+  const examStartedAtRef = useRef(0)
 
   attemptRef.current = attempt
   answersRef.current = answers
+  violationsRef.current = violations
 
   useEffect(() => {
     let alive = true
@@ -253,11 +260,14 @@ export function LearnerExamPage() {
       const current = attemptRef.current
       if (!current || !supabase || submittedRef.current) return
       const now = Date.now()
+      // 4s startup grace period so fullscreen transition / initial mount blur NEVER counts as a fake violation
+      if (examStartedAtRef.current > 0 && now - examStartedAtRef.current < 4000) return
       if (now - violationLockRef.current < 900) return
       violationLockRef.current = now
 
       if (current.attempt_id.startsWith('onboarding-')) {
-        const nextCount = violations + 1
+        const nextCount = violationsRef.current + 1
+        violationsRef.current = nextCount
         setViolations(nextCount)
         setWarningMsg(`Focus-mode violation (${type.replace('_', ' ')}). Warning ${nextCount} / ${current.max_violations}.`)
         if (nextCount >= current.max_violations) {
@@ -288,10 +298,15 @@ export function LearnerExamPage() {
   useEffect(() => {
     if (!attempt) return
     const targetMs = new Date(attempt.expires_at).getTime()
+    if (!Number.isFinite(targetMs) || targetMs <= 0) return
     const tick = () => {
-      const diff = targetMs - Date.now()
-      setRemainingMs(diff)
-      if (diff <= 0) void submitExam('auto_submitted_timeout')
+      const now = Date.now()
+      const diff = targetMs - now
+      setRemainingMs(Math.max(0, diff))
+      // Only auto-submit on genuine timeout after startup grace period
+      if (diff <= 0 && examStartedAtRef.current > 0 && now - examStartedAtRef.current > 4000) {
+        void submitExam('auto_submitted_timeout')
+      }
     }
     tick()
     const timer = window.setInterval(tick, 1000)
@@ -346,12 +361,19 @@ export function LearnerExamPage() {
       const res = await fetch(`${apiBase}/api/public/prepare-domain-exam`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ application_id: appId || undefined, domain, applicant_name: applicantName || undefined }),
+        body: JSON.stringify({
+          application_id: appId || undefined,
+          domain,
+          subtrack: onboardingSubtrack || undefined,
+          level: onboardingLevel,
+          applicant_name: applicantName || undefined,
+        }),
       })
       const data = (await res.json().catch(() => ({}))) as ActiveAttempt & {
         ok?: boolean
         error?: string
         question_source?: 'ai' | 'seed_fallback'
+        fallback_reason?: string | null
       }
       if (!res.ok || !data.ok) {
         if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
@@ -359,7 +381,11 @@ export function LearnerExamPage() {
         return
       }
       submittedRef.current = false
+      examStartedAtRef.current = Date.now()
+      violationsRef.current = 0
+      setShowConfirmSubmit(false)
       setQuestionSource(data.question_source ?? 'seed_fallback')
+      setFallbackReason(data.fallback_reason ?? null)
       setAnswers({})
       setFlagged({})
       setTermLogs({})
@@ -380,7 +406,7 @@ export function LearnerExamPage() {
       autoStartedRef.current = true
       void startOnboardingExam(onboardingDomain, onboardingName, onboardingApp)
     }
-  }, [autoStart, onboardingDomain, onboardingName, onboardingApp, startOnboardingExam])
+  }, [autoStart, onboardingDomain, onboardingSubtrack, onboardingLevel, onboardingName, onboardingApp, startOnboardingExam])
 
   const startExam = async () => {
     setErrorMsg('')
@@ -404,6 +430,9 @@ export function LearnerExamPage() {
         return
       }
       submittedRef.current = false
+      examStartedAtRef.current = Date.now()
+      violationsRef.current = 0
+      setShowConfirmSubmit(false)
       setAnswers({})
       setFlagged({})
       setTermLogs({})
@@ -518,7 +547,7 @@ export function LearnerExamPage() {
           <div>
             <strong style={{ color: '#fff', fontSize: 15 }}>{attempt.title}</strong>
             <div style={{ fontSize: 11.5, color: '#94a8c4', fontFamily: 'monospace' }}>
-              {attempt.department.toUpperCase()} · {attempt.learner_id} · IN PROGRESS{questionSource ? ` · ${questionSource === 'ai' ? 'AI SET' : 'SEED SET'}` : ''}
+              {attempt.department.toUpperCase()} · {attempt.learner_id} · IN PROGRESS{questionSource ? ` · ${questionSource === 'ai' ? 'AI Generated' : `Practice Bank${fallbackReason ? ` · ${fallbackReason}` : ''}`}` : ''}
             </div>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', fontFamily: 'monospace', fontSize: 13 }}>
@@ -531,6 +560,14 @@ export function LearnerExamPage() {
               <Clock size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} />
               {formatRemaining(remainingMs)}
             </span>
+            <button
+              type="button"
+              className="text-button"
+              style={{ color: '#ff5d73', fontSize: 12 }}
+              onClick={() => setShowConfirmSubmit(true)}
+            >
+              Review / Submit
+            </button>
           </div>
         </header>
 
@@ -713,47 +750,120 @@ export function LearnerExamPage() {
           </main>
         </div>
 
-        {/* Locked Bottom Bar */}
+        {/* Locked Bottom Bar: Previous | Flag for Review | Save & Next (Q1..N-1) | Submit Exam (last question only) */}
         <footer
           style={{
             background: '#0f1117',
             borderTop: '1px solid rgba(200,214,232,0.16)',
             padding: '12px 20px',
             display: 'flex',
+            flexWrap: 'wrap',
             justifyContent: 'space-between',
             alignItems: 'center',
             gap: 12,
           }}
         >
-          <button
-            type="button"
-            disabled={currentIndex === 0}
-            className="button button-small button-outline"
-            onClick={() => setCurrentIndex(i => Math.max(0, i - 1))}
-          >
-            Previous
-          </button>
           <div style={{ display: 'flex', gap: 10 }}>
-            {currentIndex < attempt.questions.length - 1 && (
+            <button
+              type="button"
+              disabled={currentIndex === 0}
+              className="button button-small button-outline"
+              onClick={() => setCurrentIndex(i => Math.max(0, i - 1))}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="button button-small button-outline"
+              style={{ color: flagged[q.id] ? '#f5b700' : undefined, borderColor: flagged[q.id] ? '#f5b700' : undefined }}
+              onClick={() => setFlagged(prev => ({ ...prev, [q.id]: !prev[q.id] }))}
+            >
+              <Flag size={13} /> {flagged[q.id] ? 'Flagged' : 'Flag for Review'}
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            {currentIndex < attempt.questions.length - 1 ? (
               <button
                 type="button"
                 className="button button-small button-blue"
                 onClick={() => setCurrentIndex(i => Math.min(attempt.questions.length - 1, i + 1))}
               >
-                Next Question
+                Save &amp; Next
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={submitting}
+                className="button button-small button-red"
+                onClick={() => setShowConfirmSubmit(true)}
+              >
+                {submitting ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+                {submitting ? 'Submitting…' : 'Submit Exam'}
               </button>
             )}
-            <button
-              type="button"
-              disabled={submitting}
-              className="button button-small button-red"
-              onClick={() => void submitExam('submitted')}
-            >
-              {submitting ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
-              {submitting ? 'Submitting…' : 'Submit Assessment'}
-            </button>
           </div>
         </footer>
+
+        {/* Dark Cyber Command Submit Confirmation Modal */}
+        {showConfirmSubmit && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1100,
+              background: 'rgba(4,6,10,0.86)',
+              display: 'grid',
+              placeItems: 'center',
+              padding: 16,
+            }}
+          >
+            <div
+              style={{
+                width: '100%',
+                maxWidth: 440,
+                background: '#0f1117',
+                border: '1.5px solid #ff2e44',
+                padding: 24,
+                display: 'grid',
+                gap: 14,
+              }}
+            >
+              <strong style={{ fontSize: 18, color: '#fff', fontFamily: 'monospace' }}>
+                CONFIRM EXAM SUBMISSION
+              </strong>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontFamily: 'monospace', fontSize: 13 }}>
+                <div style={{ padding: 10, background: '#08090c', border: '1px solid rgba(200,214,232,0.16)' }}>
+                  Total Questions: <strong>{attempt.questions.length}</strong>
+                </div>
+                <div style={{ padding: 10, background: '#08090c', border: '1px solid rgba(200,214,232,0.16)' }}>
+                  Answered: <strong>{answeredCount}</strong>
+                </div>
+                <div style={{ padding: 10, background: '#08090c', border: '1px solid rgba(200,214,232,0.16)' }}>
+                  Unanswered: <strong style={{ color: attempt.questions.length - answeredCount > 0 ? '#ff5d73' : '#fff' }}>{attempt.questions.length - answeredCount}</strong>
+                </div>
+                <div style={{ padding: 10, background: '#08090c', border: '1px solid rgba(200,214,232,0.16)' }}>
+                  Flagged: <strong style={{ color: '#f5b700' }}>{Object.values(flagged).filter(Boolean).length}</strong>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button type="button" className="button button-small button-outline" onClick={() => setShowConfirmSubmit(false)}>
+                  Go Back
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  className="button button-small button-red"
+                  onClick={() => {
+                    setShowConfirmSubmit(false)
+                    void submitExam('submitted')
+                  }}
+                >
+                  Confirm Submit
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     )
   }

@@ -94,7 +94,7 @@ function Header() {
           <Link className="header-login" to={user ? (role === 'admin' ? '/admin' : '/portal') : '/login'}>
             {user ? (role === 'admin' ? 'Admin' : 'Portal') : 'Login'} <ArrowUpRight size={13} />
           </Link>
-          <Link className="button button-small button-red" to="/join">
+          <Link className="button button-small button-red" to="/join" target="_blank" rel="noopener noreferrer">
             Join Salticor <ArrowRight size={14} />
           </Link>
           <button
@@ -136,7 +136,7 @@ function Header() {
               {user ? (role === 'admin' ? 'Admin Console' : 'Member Portal') : 'Member Login'}
               <LockKeyhole size={14} />
             </Link>
-            <Link to="/join">
+            <Link to="/join" target="_blank" rel="noopener noreferrer">
               Join SALTICOR
               <ArrowRight size={14} />
             </Link>
@@ -170,7 +170,7 @@ function Footer() {
             <b>Organization</b>
             <Link to="/achievements">Achievements</Link>
             <Link to="/events">Events & Workshops</Link>
-            <Link to="/join">Join SALTICOR</Link>
+            <Link to="/join" target="_blank" rel="noopener noreferrer">Join SALTICOR</Link>
             <Link to="/verify">Verify Member ID</Link>
             <Link to="/contact">Contact</Link>
           </div>
@@ -268,13 +268,17 @@ function ButtonLink({
   to,
   children,
   kind = 'outline',
+  target,
+  rel,
 }: {
   to: string
   children: ReactNode
   kind?: 'outline' | 'red' | 'blue'
+  target?: string
+  rel?: string
 }) {
   return (
-    <Link className={`button button-${kind}`} to={to}>
+    <Link className={`button button-${kind}`} to={to} target={target} rel={rel}>
       {children}
     </Link>
   )
@@ -656,7 +660,7 @@ function Home() {
                   <ButtonLink to="/projects" kind="blue">
                     Open Project Board <ArrowRight size={15} />
                   </ButtonLink>
-                  <ButtonLink to="/join" kind="outline">
+                  <ButtonLink to="/join" kind="outline" target="_blank" rel="noopener noreferrer">
                     Build With Us <ArrowUpRight size={15} />
                   </ButtonLink>
                 </div>
@@ -729,7 +733,7 @@ function Home() {
                   directly by the founding leadership team.
                 </p>
               </div>
-              <ButtonLink to="/join" kind="red">
+              <ButtonLink to="/join" kind="red" target="_blank" rel="noopener noreferrer">
                 Start Application <ArrowRight size={16} />
               </ButtonLink>
             </div>
@@ -1205,11 +1209,11 @@ function ContentCollection({ kind }: { kind: 'projects' | 'achievements' | 'even
 }
 
 const EXAM_DOMAINS = [
-  { id: 'cybersecurity', label: 'Cybersecurity', desc: 'Security basics, phishing, auth & Linux' },
-  { id: 'ai_ml', label: 'AI & Machine Learning', desc: 'Supervised learning, prompts & Python basics' },
-  { id: 'software_dev', label: 'Software Development', desc: 'Git, HTTP, logic & terminal basics' },
-  { id: 'data_analytics', label: 'Data Analytics', desc: 'SQL SELECT, data cleaning & charts' },
-  { id: 'general_tech', label: 'General Technology', desc: 'OS, APIs, hardware & web fundamentals' },
+  { id: 'cybersecurity', label: 'Cybersecurity', desc: 'Security basics, phishing, auth & Linux', subtracks: ['Networking Basics', 'Linux CLI', 'Web Security (OWASP)', 'Ethical Hacking Basics', 'Cryptography & OSINT'] },
+  { id: 'ai_ml', label: 'AI & Machine Learning', desc: 'Supervised learning, prompts & Python basics', subtracks: ['Python for AI', 'Machine Learning Basics', 'Data Science & Pandas', 'Prompt Engineering', 'Deep Learning Intro'] },
+  { id: 'software_dev', label: 'Software Development', desc: 'Git, HTTP, logic & terminal basics', subtracks: ['C', 'C++', 'Java', 'Python', 'Rust', 'Kotlin', 'HTML & CSS', 'JavaScript / TypeScript', 'React', 'Node.js', 'DSA Basics'] },
+  { id: 'data_analytics', label: 'Data Analytics', desc: 'SQL SELECT, data cleaning & charts', subtracks: ['SQL', 'Excel & Spreadsheets', 'Power BI', 'Python (Pandas & NumPy)', 'Statistics Basics'] },
+  { id: 'general_tech', label: 'General Technology', desc: 'OS, APIs, hardware & web fundamentals', subtracks: ['Computer Fundamentals', 'Linux Basics', 'Cloud & DevOps Intro', 'Web & Internet Basics', 'UI/UX Basics'] },
 ]
 
 function detectBestDomain(interests: string[], course: string): string {
@@ -1225,6 +1229,8 @@ function Join() {
   const [submitted, setSubmitted] = useState(false)
   const [applicantFirstName, setApplicantFirstName] = useState('Learner')
   const [selectedDomain, setSelectedDomain] = useState('cybersecurity')
+  const [selectedSubtrack, setSelectedSubtrack] = useState('Networking Basics')
+  const [selectedLevel, setSelectedLevel] = useState<'beginner' | 'intermediate' | 'professional'>('beginner')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -1335,7 +1341,7 @@ function Join() {
             <span>Join the web.</span>
           </>
         }
-        copy="Tell us what you’re exploring and what you want to build. Every application is reviewed by authorized SALTICOR leadership."
+        copy="Want to join SALTICOR? Pass the exam with 70%+, earn your Certificate ID, and become a Verified Learner. Fullscreen focus mode, no copy-paste, no tab switching, unique questions for every learner."
       />
       {submitted ? (
         <div
@@ -1376,7 +1382,7 @@ function Join() {
                   <button
                     key={d.id}
                     type="button"
-                    onClick={() => setSelectedDomain(d.id)}
+                    onClick={() => { setSelectedDomain(d.id); setSelectedSubtrack(d.subtracks[0] || '') }}
                     style={{
                       textAlign: 'left',
                       padding: 14,
@@ -1394,12 +1400,70 @@ function Join() {
             </div>
           </div>
 
+          <div>
+            <div style={{ fontFamily: 'monospace', fontSize: 12, color: '#94a8c4', marginBottom: 10 }}>
+              SELECT SUB-TRACK / LANGUAGE / COURSE
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {(EXAM_DOMAINS.find(x => x.id === selectedDomain)?.subtracks ?? []).map(st => {
+                const isSt = selectedSubtrack === st
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setSelectedSubtrack(st)}
+                    style={{
+                      padding: '8px 14px',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      fontWeight: isSt ? 700 : 500,
+                      background: isSt ? 'rgba(255,46,68,0.18)' : '#060a13',
+                      border: '1px solid ' + (isSt ? '#ff2e44' : 'rgba(200,214,232,0.22)'),
+                      color: isSt ? '#ffffff' : '#c8d6e8',
+                    }}
+                  >
+                    {st}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontFamily: 'monospace', fontSize: 12, color: '#94a8c4', marginBottom: 10 }}>
+              SELECT YOUR LEVEL
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+              {(['beginner', 'intermediate', 'professional'] as const).map(lvl => {
+                const isLvl = selectedLevel === lvl
+                return (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setSelectedLevel(lvl)}
+                    style={{
+                      padding: 12,
+                      cursor: 'pointer',
+                      textTransform: 'capitalize',
+                      fontWeight: 700,
+                      background: isLvl ? 'rgba(255,46,68,0.18)' : '#060a13',
+                      border: '1.5px solid ' + (isLvl ? '#ff2e44' : 'rgba(200,214,232,0.18)'),
+                      color: isLvl ? '#ffffff' : '#c8d6e8',
+                    }}
+                  >
+                    {lvl}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
             <Link
-              to={`/learner-exam?domain=${encodeURIComponent(selectedDomain)}&name=${encodeURIComponent(applicantFirstName)}&autostart=1`}
+              to={`/learner-exam?domain=${encodeURIComponent(selectedDomain)}&subtrack=${encodeURIComponent(selectedSubtrack)}&level=${encodeURIComponent(selectedLevel)}&name=${encodeURIComponent(applicantFirstName)}&autostart=1`}
               className="button button-red"
             >
-              START AI-GENERATED EXAM <ArrowRight size={15} />
+              START TEST <ArrowRight size={15} />
             </Link>
             <Link to="/" className="text-button">Return Home</Link>
           </div>
@@ -1525,7 +1589,7 @@ function Contact() {
             While official public contact addresses are being finalized, the membership application form is the fastest
             way to reach SALTICOR leadership.
           </p>
-          <ButtonLink to="/join" kind="red">
+          <ButtonLink to="/join" kind="red" target="_blank" rel="noopener noreferrer">
             Apply to Join <ArrowRight size={15} />
           </ButtonLink>
         </div>

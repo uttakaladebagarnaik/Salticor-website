@@ -8,6 +8,7 @@ import {
   Eye,
   GraduationCap,
   Loader2,
+  Mail,
   Palette,
   Printer,
   RefreshCw,
@@ -137,6 +138,16 @@ export function LearnerManager() {
       if (savedStudio.signaturePath) {
         const pub = supabase.storage.from('member-avatars').getPublicUrl(savedStudio.signaturePath).data.publicUrl
         nextStudio.signatureUrl = `${pub}${pub.includes('?') ? '&' : '?'}v=${Date.now()}`
+      }
+      if (savedStudio.departmentLeads) {
+        const leads = { ...savedStudio.departmentLeads }
+        for (const [key, lead] of Object.entries(leads)) {
+          if (lead?.signaturePath) {
+            const lpub = supabase.storage.from('member-avatars').getPublicUrl(lead.signaturePath).data.publicUrl
+            leads[key] = { ...lead, signatureUrl: `${lpub}${lpub.includes('?') ? '&' : '?'}v=${Date.now()}` }
+          }
+        }
+        nextStudio.departmentLeads = leads
       }
       setStudioConfig(nextStudio)
     }
@@ -312,6 +323,50 @@ export function LearnerManager() {
       setMessage(`Downloaded ${filename} with secure opaque QR token.`)
     } catch (err) {
       setErrorMsg(`Welcome certificate download failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleSendToMail = async (learner: LearnerRow) => {
+    setBusyId(`mail-${learner.learner_id}`)
+    setErrorMsg('')
+    setMessage('')
+    try {
+      const token = await ensureVerificationToken(learner)
+      if (!token) return
+      const subjectData = { ...learner, verification_token: token }
+      await downloadLearnerIdCardPdf(subjectData, studioConfig)
+      await downloadLearnerCertificatePdf(subjectData, studioConfig)
+
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://salticor-website.uttakaladeba-codes.workers.dev'
+      const verifyUrl = `${origin.replace(/\/+$/, '')}/verify-learner/${encodeURIComponent(token)}?view=certificate`
+      const mailSubject = `Congratulations from SALTICOR — Your Verified Learner ID & Certificate (${learner.learner_id})`
+      const mailBody = [
+        `Hi ${learner.full_name},`,
+        '',
+        'Congratulations! You have been approved as a Verified Learner at SALTICOR — The Cyber Spider.',
+        '',
+        `• Learner ID: ${learner.learner_id}`,
+        `• Certificate ID: ${learner.welcome_certificate_id}`,
+        `• Track / Course: ${learner.course} (${learner.current_year})`,
+        `• Public Verification Link: ${verifyUrl}`,
+        '',
+        'Your Learner ID Card PDF and Welcome Certificate PDF are attached to this email.',
+        '',
+        'Disclaimer: Organizer-issued credential by SALTICOR. Not a government-registered or accredited academic qualification.',
+        '',
+        'Regards,',
+        studioConfig.signerName,
+        studioConfig.signerTitle,
+        'SALTICOR — The Cyber Spider',
+      ].join('\n')
+
+      const mailto = `mailto:${encodeURIComponent(learner.email)}?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(mailBody)}`
+      window.location.href = mailto
+      setMessage('PDFs downloaded — attach them in Outlook/Mail and click Send.')
+    } catch (err) {
+      setErrorMsg(`Send to Mail failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
     } finally {
       setBusyId(null)
     }
@@ -554,6 +609,15 @@ export function LearnerManager() {
                         >
                           {busyId === `cert-${learner.learner_id}` ? <Loader2 size={13} className="spin" /> : <Award size={13} />}
                           Welcome Cert PDF
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId !== null}
+                          className="button button-small button-outline"
+                          onClick={() => void handleSendToMail(learner)}
+                        >
+                          {busyId === `mail-${learner.learner_id}` ? <Loader2 size={13} className="spin" /> : <Mail size={13} />}
+                          Send to Mail
                         </button>
                         {issuedTokens[learner.learner_id] && (
                           <a

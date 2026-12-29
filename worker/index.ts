@@ -1819,6 +1819,8 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
       const body = (await request.json().catch(() => ({}))) as {
         application_id?: string
         domain?: string
+        subtrack?: string
+        level?: string
         applicant_name?: string
       }
 
@@ -1826,6 +1828,10 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
       if (!ALLOWED_DOMAINS.includes(domain as (typeof ALLOWED_DOMAINS)[number])) {
         return json({ error: 'Invalid domain selected.' }, 400, origin)
       }
+      const subtrack = String(body.subtrack ?? '').trim().slice(0, 80)
+      const level = ['beginner', 'intermediate', 'professional'].includes(String(body.level ?? '').trim().toLowerCase())
+        ? String(body.level).trim().toLowerCase()
+        : 'beginner'
 
       const appId = String(body.application_id ?? '').trim().slice(0, 80)
       if (appId && !checkRateLimit(`prep-exam-app:${appId}`, 2, 15 * 60 * 1000)) {
@@ -1855,19 +1861,61 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
       }
 
       let questionSource: 'ai' | 'seed_fallback' = 'seed_fallback'
+      let fallbackReason: 'missing_key' | 'rate_limited' | 'gemini_error' | 'invalid_json' | null = null
       let sanitizedQuestions: SanitizedQ[] = []
       let storedRowsForDb: Array<Record<string, unknown>> = []
 
+      const expectedSandboxKind = (() => {
+        const s = `${subtrack} ${domain}`.toLowerCase()
+        if (s.includes('sql') || s.includes('data')) return 'sql'
+        if (s.includes('python') || s.includes('ai') || s.includes('ml') || s.includes('pandas') || s.includes('numpy')) return 'python'
+        if (s.includes('html') || s.includes('css') || s.includes('js') || s.includes('javascript') || s.includes('typescript') || s.includes('react') || s.includes('node') || s.includes('web')) return 'js'
+        return 'linux'
+      })()
+
       // 1) Attempt Gemini 2.0 Flash generation if secret is configured
-      if (env.GEMINI_API_KEY?.trim()) {
-        const prompt = `Generate a beginner-friendly mixed assessment for domain "${domain}":
-- 5 basic "mcq" questions (4 options each)
-- 1 basic "theory" question (with expected_keywords)
-- 1 basic "terminal" question (safe simulated command/code)
-Return STRICT JSON array only (no markdown fences) where each item matches:
-- mcq: { "question_type": "mcq", "question_text": string, "options": [string, string, string, string], "correct_option_index": 0|1|2|3, "difficulty": "basic" }
-- theory: { "question_type": "theory", "question_text": string, "expected_keywords": [string, ...], "min_keywords_match": 2, "difficulty": "basic" }
-- terminal: { "question_type": "terminal", "question_text": string, "terminal_prompt": "salticor@exam:~$" | "sql>" | ">>>", "sandbox_kind": "linux"|"sql"|"python"|"js", "expected_command_pattern": string, "expected_keywords": [string, ...], "min_keywords_match": 1, "difficulty": "basic" }`
+      if (!env.GEMINI_API_KEY?.trim()) {
+        fallbackReason = 'missing_key'
+      } else {
+        const difficultyGuide =
+          level === 'beginner'
+            ? `DAY-1 ABSOLUTE BEGINNER ONLY (Class 10 / 1st-semester newcomer who just started today):
+- Keep every question VERY SHORT: 1 sentence, under 18 words, plain simple English.
+- ALLOWED ONLY:
+  * Basic definitions / acronyms (e.g., "What does HTML stand for?", "What is a variable?").
+  * Basic symbols, keywords, or tags (e.g., "Which tag creates a heading in HTML?", "Which symbol starts a comment in Python?").
+  * Tiny 1-line output (e.g., "What does print(2 + 3) display?").
+  * Terminal task: single basic command only (pwd, ls, whoami, echo hello, SELECT * FROM users;).
+  * Theory task: 1-2 line plain-English answer (e.g., "In one sentence, what is a password?" or "What is a loop used for?").
+- STRICTLY FORBIDDEN:
+  * NO pointers, memory management, generics, Rust ownership/borrowing, async/await, OOP inheritance/polymorphism, recursion, Big-O/time complexity, regex, SQL joins/subqueries, XSS/SQLi payload crafting, or multi-line tricky code tracing.
+  * NO trick questions or "which of the following is NOT..." wording.
+- GOOD vs BAD calibration:
+  * GOOD: "Which tag creates the largest heading in HTML?"
+  * BAD: "Which semantic HTML5 element violates ARIA landmarks when nested inside an aside?"`
+            : level === 'intermediate'
+            ? 'PRACTICAL USAGE: debugging short snippets, common concepts, practical queries/logic, standard workflows.'
+            : 'REAL-WORLD PROBLEM SOLVING: optimization, security trade-offs, deeper architecture and edge-case reasoning.'
+        const topicFocus = subtrack ? `${domain} — specifically focusing on "${subtrack}"` : domain
+        const strictTopicRule = subtrack
+          ? `STRICT TOPIC LOCK: EVERY single one of the 10 questions (all 8 MCQs, 1 theory, and 1 terminal task) MUST be strictly about "${subtrack}" (${domain}). Do NOT include Linux, Networking, AI, Python, or any other unrelated topic unless "${subtrack}" itself is that topic.`
+          : `STRICT TOPIC LOCK: EVERY single question MUST be strictly about "${domain}". Do NOT mix unrelated departments.`
+
+        const prompt = `Generate EXACTLY 10 ${level}-level questions for ${topicFocus}:
+${strictTopicRule}
+
+Difficulty calibration:
+${difficultyGuide}
+
+Required exact mix:
+- 8 ${level} "mcq" questions (4 short clear options each)
+- 1 ${level} "theory" question (with expected_keywords)
+- 1 ${level} "terminal" question (single simple simulated command/code matching "${subtrack || domain}", sandbox_kind MUST be "${expectedSandboxKind}")
+
+Return STRICT JSON array of 10 items only (no markdown fences) matching:
+- mcq: { "question_type": "mcq", "question_text": string, "options": [string, string, string, string], "correct_option_index": 0|1|2|3, "difficulty": "${level}" }
+- theory: { "question_type": "theory", "question_text": string, "expected_keywords": [string, ...], "min_keywords_match": 2, "difficulty": "${level}" }
+- terminal: { "question_type": "terminal", "question_text": string, "terminal_prompt": "salticor@exam:~$" | "sql>" | ">>>", "sandbox_kind": "${expectedSandboxKind}", "expected_command_pattern": string, "expected_keywords": [string, ...], "min_keywords_match": 1, "difficulty": "${level}" }`
 
         try {
           const aiRes = await fetch(
@@ -1881,14 +1929,23 @@ Return STRICT JSON array only (no markdown fences) where each item matches:
               }),
             },
           )
-          if (aiRes.ok) {
+          if (aiRes.status === 429) {
+            fallbackReason = 'rate_limited'
+          } else if (!aiRes.ok) {
+            fallbackReason = 'gemini_error'
+          } else {
             const aiJson = (await aiRes.json()) as {
               candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
             }
             const rawText = aiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? '[]'
-            const parsed = JSON.parse(rawText) as unknown
+            let parsed: unknown = null
+            try {
+              parsed = JSON.parse(rawText)
+            } catch {
+              fallbackReason = 'invalid_json'
+            }
             if (Array.isArray(parsed)) {
-              for (const item of parsed.slice(0, 7)) {
+              for (const item of parsed.slice(0, 10)) {
                 if (!item || typeof item !== 'object') continue
                 const q = item as Record<string, unknown>
                 const t = String(q.question_type ?? '')
@@ -1900,26 +1957,28 @@ Return STRICT JSON array only (no markdown fences) where each item matches:
                   const opts = Array.isArray(q.options) ? q.options.map(o => String(o).trim()).filter(Boolean) : []
                   const idx = Number(q.correct_option_index)
                   if (opts.length !== 4 || !Number.isInteger(idx) || idx < 0 || idx > 3) continue
-                  storedRowsForDb.push({ department: domain, question_type: 'mcq', difficulty: 'basic', question_text: text, options: opts, correct_option_index: idx, is_enabled: true })
+                  storedRowsForDb.push({ department: domain, question_type: 'mcq', difficulty: level === 'beginner' ? 'basic' : level, question_text: text, options: opts, correct_option_index: idx, is_enabled: true })
                   sanitizedQuestions.push({ id: tempId, question_type: 'mcq', question_text: text, shuffled_options: shuffleArr(opts) })
                 } else if (t === 'theory') {
                   const kws = Array.isArray(q.expected_keywords) ? q.expected_keywords.map(k => String(k).trim().toLowerCase()).filter(Boolean) : []
                   if (!kws.length) continue
-                  storedRowsForDb.push({ department: domain, question_type: 'theory', difficulty: 'basic', question_text: text, expected_keywords: kws, min_keywords_match: Math.min(kws.length, Math.max(1, Number(q.min_keywords_match) || 2)), is_enabled: true })
+                  storedRowsForDb.push({ department: domain, question_type: 'theory', difficulty: level === 'beginner' ? 'basic' : level, question_text: text, expected_keywords: kws, min_keywords_match: Math.min(kws.length, Math.max(1, Number(q.min_keywords_match) || 2)), is_enabled: true })
                   sanitizedQuestions.push({ id: tempId, question_type: 'theory', question_text: text })
                 } else if (t === 'terminal') {
-                  const sk = (['linux', 'sql', 'python', 'js'].includes(String(q.sandbox_kind)) ? String(q.sandbox_kind) : 'linux') as 'linux' | 'sql' | 'python' | 'js'
+                  // Enforce sandbox_kind matching the chosen track
+                  const sk = expectedSandboxKind as 'linux' | 'sql' | 'python' | 'js'
                   const pat = String(q.expected_command_pattern ?? '').trim().toLowerCase()
                   const kws = Array.isArray(q.expected_keywords) ? q.expected_keywords.map(k => String(k).trim().toLowerCase()).filter(Boolean) : []
                   if (!pat && !kws.length) continue
-                  const promptLabel = String(q.terminal_prompt ?? 'salticor@exam:~$').slice(0, 32)
-                  storedRowsForDb.push({ department: domain, question_type: 'terminal', difficulty: 'basic', question_text: text, terminal_prompt: promptLabel, sandbox_kind: sk, expected_command_pattern: pat || kws[0], expected_keywords: kws, min_keywords_match: Math.max(1, Number(q.min_keywords_match) || 1), is_enabled: true })
+                  const promptLabel = sk === 'sql' ? 'sql>' : sk === 'python' ? '>>>' : String(q.terminal_prompt ?? 'salticor@exam:~$').slice(0, 32)
+                  storedRowsForDb.push({ department: domain, question_type: 'terminal', difficulty: level === 'beginner' ? 'basic' : level, question_text: text, terminal_prompt: promptLabel, sandbox_kind: sk, expected_command_pattern: pat || kws[0], expected_keywords: kws, min_keywords_match: Math.max(1, Number(q.min_keywords_match) || 1), is_enabled: true })
                   sanitizedQuestions.push({ id: tempId, question_type: 'terminal', question_text: text, terminal_prompt: promptLabel, sandbox_kind: sk })
                 }
               }
 
               if (sanitizedQuestions.length >= 3) {
                 questionSource = 'ai'
+                fallbackReason = null
                 // Persist AI questions + answers strictly server-side (never returned in HTTP response!)
                 if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
                   await fetch(`${env.SUPABASE_URL}/rest/v1/exam_questions`, {
@@ -1933,19 +1992,35 @@ Return STRICT JSON array only (no markdown fences) where each item matches:
                     body: JSON.stringify(storedRowsForDb),
                   }).catch(() => undefined)
                 }
+              } else if (!fallbackReason) {
+                fallbackReason = 'invalid_json'
               }
+            } else if (!fallbackReason) {
+              fallbackReason = 'invalid_json'
             }
           }
         } catch {
           sanitizedQuestions = []
           questionSource = 'seed_fallback'
+          fallbackReason = 'gemini_error'
         }
       }
 
-      // 2) Graceful fallback to seeded questions in Supabase (still NEVER returns answer columns!)
+      // 2) STRICT single-department fallback (NO cross-department mixing with general_tech or unrelated topics!)
       if (sanitizedQuestions.length === 0 && env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+        type DbSeedRow = {
+          id: string
+          department?: string
+          difficulty?: string
+          question_type?: 'mcq' | 'theory' | 'terminal'
+          question_text: string
+          options?: string[] | null
+          terminal_prompt?: string | null
+          sandbox_kind?: 'linux' | 'sql' | 'python' | 'js' | null
+        }
+
         const dbRes = await fetch(
-          `${env.SUPABASE_URL}/rest/v1/exam_questions?department=eq.${encodeURIComponent(domain)}&is_enabled=eq.true&select=id,question_type,question_text,options,terminal_prompt,sandbox_kind&limit=10`,
+          `${env.SUPABASE_URL}/rest/v1/exam_questions?department=eq.${encodeURIComponent(domain)}&is_enabled=eq.true&select=id,department,difficulty,question_type,question_text,options,terminal_prompt,sandbox_kind&limit=50`,
           {
             headers: {
               apikey: env.SUPABASE_SERVICE_ROLE_KEY,
@@ -1955,15 +2030,31 @@ Return STRICT JSON array only (no markdown fences) where each item matches:
         ).catch(() => null)
 
         if (dbRes && dbRes.ok) {
-          const rows = (await dbRes.json()) as Array<{
-            id: string
-            question_type?: 'mcq' | 'theory' | 'terminal'
-            question_text: string
-            options?: string[] | null
-            terminal_prompt?: string | null
-            sandbox_kind?: 'linux' | 'sql' | 'python' | 'js' | null
-          }>
-          sanitizedQuestions = shuffleArr(rows).map(r => {
+          const deptRows = (await dbRes.json()) as DbSeedRow[]
+          const isBeginnerLike = (d?: string) => {
+            const x = (d ?? '').toLowerCase()
+            return x === 'beginner' || x === 'basic'
+          }
+          const seenIds = new Set<string>()
+          const picked: DbSeedRow[] = []
+          const addRows = (pool: DbSeedRow[]) => {
+            for (const r of shuffleArr(pool)) {
+              if (picked.length >= 10) break
+              if (seenIds.has(r.id)) continue
+              seenIds.add(r.id)
+              picked.push(r)
+            }
+          }
+
+          // Strictly ONLY requested department (matching level first, then other rows in the SAME department)
+          addRows(
+            deptRows.filter(r =>
+              level === 'beginner' ? isBeginnerLike(r.difficulty) : (r.difficulty ?? '').toLowerCase() === level,
+            ),
+          )
+          addRows(deptRows)
+
+          sanitizedQuestions = shuffleArr(picked).map(r => {
             const qt = r.question_type ?? 'mcq'
             if (qt === 'mcq' && Array.isArray(r.options)) {
               return { id: r.id, question_type: 'mcq', question_text: r.question_text, shuffled_options: shuffleArr(r.options) }
@@ -1999,11 +2090,16 @@ Return STRICT JSON array only (no markdown fences) where each item matches:
         {
           ok: true,
           question_source: questionSource,
+          fallback_reason: questionSource === 'seed_fallback' ? (fallbackReason ?? 'gemini_error') : null,
           attempt_id: `onboarding-${crypto.randomUUID()}`,
           learner_id: appId ? `APPLICANT-${appId.slice(0, 6).toUpperCase()}` : 'APPLICANT',
           learner_name: applicantName,
-          title: DOMAIN_TITLES[domain] ?? 'SALTICOR Basic Assessment',
+          title: subtrack
+            ? `${subtrack} (${level.charAt(0).toUpperCase() + level.slice(1)}) Assessment`
+            : DOMAIN_TITLES[domain] ?? 'SALTICOR Basic Assessment',
           department: domain,
+          subtrack,
+          level,
           duration_minutes: durationMinutes,
           pass_percentage: 70,
           expires_at: expiresAt,

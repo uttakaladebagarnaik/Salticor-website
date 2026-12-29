@@ -11,6 +11,15 @@ export type LearnerCredentialData = {
   status: 'active' | 'revoked'
   verification_token?: string | null
   avatar_url?: string | null
+  subtrack?: string | null
+  level?: string | null
+}
+
+export type DepartmentLeadSignature = {
+  name: string
+  title: string
+  signatureUrl: string
+  signaturePath?: string
 }
 
 export type LearnerStudioConfig = {
@@ -21,7 +30,16 @@ export type LearnerStudioConfig = {
   certSubtitle: string
   signatureUrl: string
   signaturePath?: string
+  departmentLeads?: Record<string, DepartmentLeadSignature>
 }
+
+export const LEARNER_DEPARTMENTS = [
+  { key: 'cybersecurity', label: 'Cybersecurity' },
+  { key: 'ai_ml', label: 'AI & Machine Learning' },
+  { key: 'software_dev', label: 'Software Development' },
+  { key: 'data_analytics', label: 'Data Analytics' },
+  { key: 'general_tech', label: 'General Tech' },
+] as const
 
 export const DEFAULT_LEARNER_STUDIO_CONFIG: LearnerStudioConfig = {
   signerName: 'UTTAKALADEBA GARNAIK',
@@ -31,6 +49,7 @@ export const DEFAULT_LEARNER_STUDIO_CONFIG: LearnerStudioConfig = {
   certSubtitle: 'WELCOME LEARNER CREDENTIAL',
   signatureUrl: '',
   signaturePath: '',
+  departmentLeads: {},
 }
 
 export const LEARNER_DISCLAIMER =
@@ -651,17 +670,21 @@ export async function renderLearnerCertificate(
   ctx.fillRect(CERT_W / 2 - 290, 572, 580, 3)
 
   // Body (distinct REGISTERED LEARNER identity, NO "ACTIVE" text)
+  const levelLabel = learner.level ? ` (${learner.level.charAt(0).toUpperCase() + learner.level.slice(1)})` : ''
+  const trackText = learner.subtrack
+    ? `${learner.course} — ${learner.subtrack}${levelLabel}`
+    : `${learner.college}  ·  ${learner.course} (${learner.current_year})`
   ctx.font = '600 23px sans-serif'
   ctx.fillStyle = '#dce6f5'
   ctx.fillText('in recognition of approval as a REGISTERED LEARNER at SALTICOR — The Cyber Spider.', CERT_W / 2, 626)
   ctx.font = '500 20px sans-serif'
   ctx.fillStyle = '#a9bed8'
-  ctx.fillText(truncateText(ctx, `${learner.college}  ·  ${learner.course} (${learner.current_year})`, 1120), CERT_W / 2, 666)
+  ctx.fillText(truncateText(ctx, trackText, 1120), CERT_W / 2, 666)
 
   const issueStr = learner.issued_at ? learner.issued_at.slice(0, 10) : new Date().toISOString().slice(0, 10)
 
-  // Bottom Left: Founder Signature
-  const sigX = 112, sigY = 768, sigW = 340, sigH = 88
+  // Bottom Left: Founder Signature (global across all learner certificates)
+  const sigX = 96, sigY = 768, sigW = 280, sigH = 84
   if (studio.signatureUrl) {
     const sigImg = await loadSafeImage(studio.signatureUrl)
     if (sigImg) {
@@ -678,12 +701,49 @@ export async function renderLearnerCertificate(
   ctx.lineTo(sigX + sigW, sigY + sigH + 6)
   ctx.stroke()
   ctx.textAlign = 'left'
-  ctx.font = '800 20px monospace'
+  ctx.font = '800 18px monospace'
   ctx.fillStyle = '#ffffff'
-  ctx.fillText(truncateText(ctx, studio.signerName, sigW + 20), sigX, sigY + sigH + 34)
-  ctx.font = '700 14px monospace'
+  ctx.fillText(truncateText(ctx, studio.signerName, sigW + 10), sigX, sigY + sigH + 32)
+  ctx.font = '700 12.5px monospace'
   ctx.fillStyle = '#ff5d73'
-  ctx.fillText(truncateText(ctx, studio.signerTitle, sigW + 40), sigX, sigY + sigH + 58)
+  ctx.fillText(truncateText(ctx, studio.signerTitle, sigW + 20), sigX, sigY + sigH + 54)
+
+  // Bottom Center-Left: Optional Department Lead / Co-Founder Signature (side-by-side, zero overlap with QR/metadata!)
+  const courseLow = (learner.course || '').toLowerCase()
+  const leadKey = /cyber|sec/.test(courseLow)
+    ? 'cybersecurity'
+    : /ai|ml|machine/.test(courseLow)
+    ? 'ai_ml'
+    : /data|sql|analytic/.test(courseLow)
+    ? 'data_analytics'
+    : /soft|web|dev|code/.test(courseLow)
+    ? 'software_dev'
+    : 'general_tech'
+  const lead = studio.departmentLeads?.[leadKey]
+  if (lead && (lead.name || lead.signatureUrl)) {
+    const lSigX = 418, lSigY = 768, lSigW = 280, lSigH = 84
+    if (lead.signatureUrl) {
+      const lImg = await loadSafeImage(lead.signatureUrl)
+      if (lImg) {
+        const lsr = lImg.naturalWidth / Math.max(1, lImg.naturalHeight)
+        let dw = lSigW, dh = dw / lsr
+        if (dh > lSigH) { dh = lSigH; dw = dh * lsr }
+        ctx.drawImage(lImg, lSigX + (lSigW - dw) / 2, lSigY + (lSigH - dh), dw, dh)
+      }
+    }
+    ctx.strokeStyle = 'rgba(220, 232, 248, 0.7)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(lSigX, lSigY + lSigH + 6)
+    ctx.lineTo(lSigX + lSigW, lSigY + lSigH + 6)
+    ctx.stroke()
+    ctx.font = '800 18px monospace'
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(truncateText(ctx, lead.name || 'DEPARTMENT LEAD', lSigW + 10), lSigX, lSigY + lSigH + 32)
+    ctx.font = '700 12.5px monospace'
+    ctx.fillStyle = '#ff5d73'
+    ctx.fillText(truncateText(ctx, lead.title || 'DEPT LEAD · SALTICOR', lSigW + 20), lSigX, lSigY + lSigH + 54)
+  }
 
   // Dedicated Non-Overlapping Bottom-Right Region: Metadata (left) + QR (right)
   const metaX = 760
