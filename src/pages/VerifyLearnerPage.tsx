@@ -13,9 +13,12 @@ type VerifiedLearner = {
   issued_at: string
   revoked_at: string | null
   credential_label: string
-  // Optional future exam module fields (never fabricated)
   exam_name?: string | null
   exam_date?: string | null
+  photo_data_url?: string | null
+  subtrack?: string | null
+  level?: string | null
+  score_percentage?: number | null
 }
 
 export function VerifyLearnerPage() {
@@ -24,8 +27,18 @@ export function VerifyLearnerPage() {
   const viewMode = searchParams.get('view') === 'certificate' ? 'certificate' : 'id'
 
   const [loading, setLoading] = useState(true)
+  const [introDone, setIntroDone] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  )
   const [record, setRecord] = useState<VerifiedLearner | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
+
+  // Fast Dark Cyber Command scanner intro (~1.4s), respecting prefers-reduced-motion
+  useEffect(() => {
+    if (introDone) return
+    const timer = window.setTimeout(() => setIntroDone(true), 1400)
+    return () => window.clearTimeout(timer)
+  }, [introDone])
 
   useEffect(() => {
     let alive = true
@@ -66,20 +79,61 @@ export function VerifyLearnerPage() {
     ? 'REVOKED'
     : isCertView
     ? 'VERIFIED CERTIFICATE'
-    : 'VERIFIED'
+    : 'IDENTITY VERIFIED'
 
   const badgeColor = !record || isRevoked ? '#ff2e44' : '#e8f1fc'
   const badgeBg = !record || isRevoked ? 'rgba(255,46,68,0.14)' : 'rgba(255,255,255,0.06)'
   const badgeBorder = !record || isRevoked ? '#ff2e44' : 'rgba(232,241,252,0.55)'
+
+  // Animated Cyber Intro Overlay (fast 1.4s + Skip Intro button)
+  if (!introDone) {
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 999,
+          background: 'radial-gradient(circle at 50% 45%, #131622 0%, #08090c 72%)',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+          textAlign: 'center',
+        }}
+      >
+        <div style={{ display: 'grid', gap: 18, justifyItems: 'center' }}>
+          <div
+            style={{
+              width: 112,
+              height: 112,
+              borderRadius: '50%',
+              border: '2px solid rgba(255,46,68,0.28)',
+              borderTopColor: '#ff2e44',
+              borderRightColor: '#eef3fa',
+              animation: 'spinSlow 0.9s linear infinite',
+              display: 'grid',
+              placeItems: 'center',
+            }}
+          />
+          <div style={{ fontFamily: 'monospace', letterSpacing: 3, fontSize: 13, color: '#ff5d73', fontWeight: 800 }}>
+            SALTICOR · SCANNING CREDENTIAL
+          </div>
+          <div style={{ fontSize: 12.5, color: '#94a8c4', fontFamily: 'monospace' }}>
+            {isCertView ? 'VERIFYING CERTIFICATE SIGNATURE…' : 'VERIFYING REGISTERED LEARNER IDENTITY…'}
+          </div>
+          <button type="button" className="text-button" onClick={() => setIntroDone(true)} style={{ marginTop: 8 }}>
+            Skip Intro
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="content-page wrap" style={{ maxWidth: 720 }}>
       <div className="page-title">
         <div className="eyebrow">
           <span className="eyebrow-dot" />
-          {isCertView
-            ? 'SALTICOR · CERTIFICATE VERIFICATION'
-            : 'SALTICOR · LEARNER ID VERIFICATION'}
+          {isCertView ? 'SALTICOR · CERTIFICATE VERIFICATION' : 'SALTICOR · LEARNER ID VERIFICATION'}
         </div>
         <h1>
           {isCertView ? (
@@ -95,15 +149,7 @@ export function VerifyLearnerPage() {
       </div>
 
       {loading ? (
-        <div
-          style={{
-            background: '#08090c',
-            border: '1px solid rgba(200,214,232,0.2)',
-            padding: 28,
-            color: '#c8d6e8',
-            fontFamily: 'monospace',
-          }}
-        >
+        <div style={{ background: '#08090c', border: '1px solid rgba(200,214,232,0.2)', padding: 28, color: '#c8d6e8', fontFamily: 'monospace' }}>
           VERIFYING OPAQUE CREDENTIAL TOKEN…
         </div>
       ) : errorMsg ? (
@@ -120,16 +166,20 @@ export function VerifyLearnerPage() {
             gap: 20,
           }}
         >
-          {/* Corner crimson ticks */}
           <span style={{ position: 'absolute', top: -1, left: -1, width: 18, height: 18, borderTop: '3px solid #ff2e44', borderLeft: '3px solid #ff2e44' }} />
           <span style={{ position: 'absolute', top: -1, right: -1, width: 18, height: 18, borderTop: '3px solid #ff2e44', borderRight: '3px solid #ff2e44' }} />
           <span style={{ position: 'absolute', bottom: -1, left: -1, width: 18, height: 18, borderBottom: '3px solid #ff2e44', borderLeft: '3px solid #ff2e44' }} />
           <span style={{ position: 'absolute', bottom: -1, right: -1, width: 18, height: 18, borderBottom: '3px solid #ff2e44', borderRight: '3px solid #ff2e44' }} />
 
-          {/* Header Badge Window */}
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 14, borderBottom: '1px solid rgba(200,214,232,0.16)', paddingBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              {!record ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+              {record?.photo_data_url ? (
+                <img
+                  src={record.photo_data_url}
+                  alt={record.full_name}
+                  style={{ width: 58, height: 58, objectFit: 'cover', border: '1.5px solid #ff2e44', background: '#0c1018' }}
+                />
+              ) : !record ? (
                 <ShieldAlert size={30} color="#ff2e44" />
               ) : isRevoked ? (
                 <Ban size={30} color="#ff2e44" />
@@ -174,55 +224,40 @@ export function VerifyLearnerPage() {
               the official QR code directly from a SALTICOR credential.
             </p>
           ) : isCertView ? (
-            /* Dedicated CERTIFICATE VERIFICATION details window */
             <div style={{ display: 'grid', gap: 14 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
                 <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
                   <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>CERTIFICATE ID</div>
-                  <div style={{ fontFamily: 'monospace', fontSize: 15, color: '#ffffff', fontWeight: 700, marginTop: 4 }}>
-                    {record.welcome_certificate_id}
-                  </div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 15, color: '#ffffff', fontWeight: 700, marginTop: 4 }}>{record.welcome_certificate_id}</div>
                 </div>
                 <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
                   <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>LEARNER ID</div>
-                  <div style={{ fontFamily: 'monospace', fontSize: 15, color: '#ffffff', fontWeight: 700, marginTop: 4 }}>
-                    {record.learner_id}
-                  </div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 15, color: '#ffffff', fontWeight: 700, marginTop: 4 }}>{record.learner_id}</div>
                 </div>
                 <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
-                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>CREDENTIAL TYPE</div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>TRACK / LEVEL</div>
                   <div style={{ fontSize: 14, color: '#eef3fa', fontWeight: 600, marginTop: 4 }}>
-                    Welcome Learner Credential
+                    {record.subtrack ? `${record.subtrack}${record.level ? ` (${record.level})` : ''}` : record.course}
                   </div>
                 </div>
                 <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
                   <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>ISSUE DATE</div>
-                  <div style={{ fontFamily: 'monospace', fontSize: 14, color: '#eef3fa', fontWeight: 600, marginTop: 4 }}>
-                    {new Date(record.issued_at).toLocaleDateString()}
-                  </div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 14, color: '#eef3fa', fontWeight: 600, marginTop: 4 }}>{new Date(record.issued_at).toLocaleDateString()}</div>
                 </div>
               </div>
 
-              {/* Exam Details slot — only displays real fields when returned by backend RPC (never invented) */}
-              {(record.exam_name || record.exam_date) ? (
+              {(record.exam_name || record.exam_date || record.score_percentage !== null) ? (
                 <div style={{ padding: 14, background: 'rgba(255,46,68,0.06)', border: '1px solid rgba(255,46,68,0.32)', display: 'grid', gap: 6 }}>
-                  <div style={{ fontFamily: 'monospace', fontSize: 11.5, color: '#ff5d73', fontWeight: 700 }}>
-                    EXAM &amp; ASSESSMENT DETAILS
-                  </div>
-                  {record.exam_name && (
-                    <div style={{ fontSize: 14, color: '#eef3fa' }}>
-                      <strong>Assessment Taken:</strong> {record.exam_name}
-                    </div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 11.5, color: '#ff5d73', fontWeight: 700 }}>ASSESSMENT DETAILS</div>
+                  {record.exam_name && <div style={{ fontSize: 14, color: '#eef3fa' }}><strong>Assessment:</strong> {record.exam_name}</div>}
+                  {record.score_percentage !== null && record.score_percentage !== undefined && (
+                    <div style={{ fontSize: 14, color: '#eef3fa' }}><strong>Score:</strong> {record.score_percentage}%</div>
                   )}
-                  {record.exam_date && (
-                    <div style={{ fontSize: 14, color: '#eef3fa' }}>
-                      <strong>Exam Date:</strong> {new Date(record.exam_date).toLocaleDateString()}
-                    </div>
-                  )}
+                  {record.exam_date && <div style={{ fontSize: 14, color: '#eef3fa' }}><strong>Date:</strong> {new Date(record.exam_date).toLocaleDateString()}</div>}
                 </div>
               ) : (
                 <div style={{ padding: 12, background: 'rgba(255,255,255,0.02)', border: '1px dashed rgba(200,214,232,0.2)', fontSize: 13, color: '#9db1cc' }}>
-                  Verified as a <strong style={{ color: '#e6eef9' }}>Welcome Learner Credential</strong>. No exam assessment record is attached to this welcome certificate.
+                  Verified as a <strong style={{ color: '#e6eef9' }}>Welcome Learner Credential</strong>.
                 </div>
               )}
 
@@ -233,13 +268,10 @@ export function VerifyLearnerPage() {
               )}
             </div>
           ) : (
-            /* Dedicated ID CARD VERIFICATION details window */
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
               <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
                 <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>LEARNER ID</div>
-                <div style={{ fontFamily: 'monospace', fontSize: 16, color: '#ffffff', fontWeight: 800, marginTop: 4 }}>
-                  {record.learner_id}
-                </div>
+                <div style={{ fontFamily: 'monospace', fontSize: 16, color: '#ffffff', fontWeight: 800, marginTop: 4 }}>{record.learner_id}</div>
               </div>
               <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
                 <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>CREDENTIAL STATUS</div>
@@ -248,22 +280,24 @@ export function VerifyLearnerPage() {
                 </div>
               </div>
               <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
-                <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>DEPARTMENT / TRACK</div>
+                <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>DEPARTMENT / SUBTRACK / LEVEL</div>
                 <div style={{ fontSize: 14, color: '#eef3fa', fontWeight: 600, marginTop: 4 }}>
-                  {record.course}
+                  {record.subtrack ? `${record.course} / ${record.subtrack}${record.level ? ` (${record.level})` : ''}` : record.course}
                 </div>
               </div>
               <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
                 <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>ISSUE DATE</div>
-                <div style={{ fontFamily: 'monospace', fontSize: 14, color: '#eef3fa', fontWeight: 600, marginTop: 4 }}>
-                  {new Date(record.issued_at).toLocaleDateString()}
-                </div>
+                <div style={{ fontFamily: 'monospace', fontSize: 14, color: '#eef3fa', fontWeight: 600, marginTop: 4 }}>{new Date(record.issued_at).toLocaleDateString()}</div>
               </div>
-              <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)', gridColumn: '1 / -1' }}>
-                <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>INSTITUTION</div>
-                <div style={{ fontSize: 14, color: '#eef3fa', marginTop: 4 }}>
-                  {record.college}
+              {record.score_percentage !== null && record.score_percentage !== undefined && (
+                <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
+                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>SCORE</div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 15, color: '#ffffff', fontWeight: 800, marginTop: 4 }}>{record.score_percentage}%</div>
                 </div>
+              )}
+              <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.14)' }}>
+                <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>INSTITUTION</div>
+                <div style={{ fontSize: 14, color: '#eef3fa', marginTop: 4 }}>{record.college}</div>
               </div>
               {isRevoked && record.revoked_at && (
                 <div style={{ color: '#ff5d73', fontSize: 13, fontFamily: 'monospace', gridColumn: '1 / -1' }}>
@@ -273,7 +307,6 @@ export function VerifyLearnerPage() {
             </div>
           )}
 
-          {/* Organizer-issued disclaimer */}
           <div
             style={{
               display: 'flex',

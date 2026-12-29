@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
@@ -25,7 +25,6 @@ import {
 } from 'lucide-react'
 import { Brand, SpiderMark } from './brand'
 import { RouteSeo } from './components/RouteSeo'
-import { getApiBase } from './lib/api'
 const VerifyLearnerPage = lazy(() => import('./pages/VerifyLearnerPage').then(m => ({ default: m.VerifyLearnerPage })))
 const LearnerExamPage = lazy(() => import('./pages/LearnerExamPage').then(m => ({ default: m.LearnerExamPage })))
 import { useAuth } from './auth'
@@ -1231,8 +1230,49 @@ function Join() {
   const [selectedDomain, setSelectedDomain] = useState('cybersecurity')
   const [selectedSubtrack, setSelectedSubtrack] = useState('Networking Basics')
   const [selectedLevel, setSelectedLevel] = useState<'beginner' | 'intermediate' | 'professional'>('beginner')
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null)
+  const [photoError, setPhotoError] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  function handleJoinPhotoChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    setPhotoError('')
+    if (!file) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setPhotoError('Only PNG, JPEG, or WebP images are allowed.')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const size = 240
+        const canvas = document.createElement('canvas')
+        canvas.width = size
+        canvas.height = size
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return
+        const side = Math.min(img.naturalWidth, img.naturalHeight)
+        const sx = (img.naturalWidth - side) / 2
+        const sy = (img.naturalHeight - side) / 2
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size)
+        let out = canvas.toDataURL('image/webp', 0.75)
+        if (!out.startsWith('data:image/webp') || out.length > 48000) {
+          out = canvas.toDataURL('image/jpeg', 0.75)
+        }
+        if (out.length > 52000) {
+          setPhotoError('Compressed photo exceeded 35 KB limit. Please choose a simpler portrait.')
+          return
+        }
+        setPhotoDataUrl(out)
+      }
+      img.onerror = () => setPhotoError('Could not read the selected image file.')
+      if (typeof reader.result === 'string') img.src = reader.result
+    }
+    reader.readAsDataURL(file)
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -1289,7 +1329,9 @@ function Join() {
       .filter(Boolean)
 
     try {
-      const { error: submitError } = await supabase.from('membership_applications').insert({
+      // ZERO Supabase writes before exam pass: hold validated applicant details strictly in sessionStorage.
+      // Server auto-approves and persists ONLY if score_percent >= 70% inside POST /api/public/grade-domain-exam.
+      const pendingApplicant = {
         full_name: fullName,
         email,
         contact_number: phone,
@@ -1301,30 +1343,21 @@ function Join() {
         github_url: gh.value,
         linkedin_url: li.value,
         motivation,
-        privacy_consent: true,
-      })
-      if (submitError) {
-        if (submitError.code === '23505') {
-          setError('A pending application already exists for this email address. Please wait for review.')
-        } else {
-          setError('Could not submit application: ' + submitError.message)
-        }
-        return
+        photo_data_url: photoDataUrl,
       }
-      // Best-effort admin notification via Worker (never blocks a saved DB application)
-      const apiBase = getApiBase()
-      if (apiBase) {
-        void fetch(apiBase + '/api/public/join-application', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ full_name: fullName, college, course, current_year: year }),
-        }).catch(() => undefined)
+      try {
+        window.sessionStorage.setItem('salticor_pending_applicant', JSON.stringify(pendingApplicant))
+      } catch {
+        // Fallback silently if storage disabled
       }
+      const bestDomain = detectBestDomain(interests, course)
       setApplicantFirstName(fullName.split(/\s+/)[0] || 'Learner')
-      setSelectedDomain(detectBestDomain(interests, course))
+      setSelectedDomain(bestDomain)
+      const matched = EXAM_DOMAINS.find(d => d.id === bestDomain)
+      if (matched?.subtracks[0]) setSelectedSubtrack(matched.subtracks[0])
       setSubmitted(true)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Network error while submitting application.')
+      setError(err instanceof Error ? err.message : 'Could not prepare onboarding session.')
     } finally {
       setBusy(false)
     }
@@ -1508,6 +1541,26 @@ function Join() {
             <span>Why would you like to join SALTICOR?</span>
             <textarea name="motivation" rows={5} required minLength={20} placeholder="What would you like to learn, build or share?" />
           </label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, marginBottom: 16, padding: 14, border: '1px solid var(--line)', background: '#060a13' }}>
+            {photoDataUrl ? (
+              <img src={photoDataUrl} alt="Learner portrait preview" style={{ width: 64, height: 64, objectFit: 'cover', border: '1.5px solid #ff2e44' }} />
+            ) : (
+              <div style={{ width: 64, height: 64, border: '1px dashed rgba(200,214,232,0.3)', display: 'grid', placeItems: 'center', fontSize: 10, color: '#8fa6c4', fontFamily: 'monospace' }}>PHOTO</div>
+            )}
+            <div style={{ display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <label className="button button-small button-outline" style={{ cursor: 'pointer' }}>
+                  Upload Photo
+                  <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={handleJoinPhotoChange} />
+                </label>
+                {photoDataUrl && (
+                  <button type="button" className="text-button" onClick={() => setPhotoDataUrl(null)}>Remove</button>
+                )}
+              </div>
+              <small style={{ color: '#94a8c4' }}>Optional · Auto-compressed to 240×240 (≤35 KB). Saved only if you pass with 70%+.</small>
+              {photoError && <small style={{ color: '#ff5d73' }}>{photoError}</small>}
+            </div>
+          </div>
           <label className="consent-check">
             <input type="checkbox" name="consent" required />
             <span>

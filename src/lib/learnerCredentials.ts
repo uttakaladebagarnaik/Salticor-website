@@ -11,6 +11,7 @@ export type LearnerCredentialData = {
   status: 'active' | 'revoked'
   verification_token?: string | null
   avatar_url?: string | null
+  photo_data_url?: string | null
   subtrack?: string | null
   level?: string | null
 }
@@ -346,7 +347,8 @@ export async function renderLearnerIdFront(
   const px = 48, py = 166, pw = 216, ph = 266
   ctx.fillStyle = '#0c1018'
   ctx.fillRect(px, py, pw, ph)
-  const avatar = learner.avatar_url ? await loadSafeImage(learner.avatar_url) : null
+  const photoSrc = learner.photo_data_url || learner.avatar_url || null
+  const avatar = photoSrc ? await loadSafeImage(photoSrc) : null
   if (avatar) {
     ctx.save()
     ctx.beginPath()
@@ -550,8 +552,8 @@ export async function renderLearnerIdBack(
   ctx.fillStyle = '#ff5d73'
   ctx.fillText(studio.cardTagline, CARD_W / 2, 188)
 
-  // Center info box (NO email, phone, motivation, or internal UUID!)
-  const bx = 76, by = 222, bw = CARD_W - 152, bh = 250
+  // Center info box (NO email, phone, motivation, or internal UUID!) — shifted left to give QR clean quiet zone
+  const bx = 56, by = 216, bw = 640, bh = 266
   ctx.fillStyle = 'rgba(8, 9, 12, 0.84)'
   ctx.fillRect(bx, by, bw, bh)
   ctx.strokeStyle = 'rgba(200, 214, 232, 0.28)'
@@ -559,26 +561,53 @@ export async function renderLearnerIdBack(
   ctx.strokeRect(bx, by, bw, bh)
 
   ctx.textAlign = 'left'
-  ctx.font = '800 14px monospace'
+  ctx.font = '800 13.5px monospace'
   ctx.fillStyle = '#ff5d73'
-  ctx.fillText('CREDENTIAL IDENTIFICATION & TERMS', bx + 32, by + 40)
+  ctx.fillText('CREDENTIAL IDENTIFICATION & TERMS', bx + 28, by + 38)
 
   ctx.font = '700 18px monospace'
   ctx.fillStyle = '#ffffff'
-  ctx.fillText(`LEARNER ID: ${learner.learner_id}`, bx + 32, by + 80)
+  ctx.fillText(`LEARNER ID: ${learner.learner_id}`, bx + 28, by + 76)
 
   const rules = [
-    '• Identifies an approved SALTICOR Learner community participant.',
-    '• Does NOT grant Founder or Core Team administrative privileges.',
-    '• Scan the FRONT QR code to verify current credential status.',
-    '• Revoked credentials display REVOKED on public verification.',
-    `• ${LEARNER_DISCLAIMER}`,
+    '• Approved SALTICOR Learner community credential.',
+    '• Does NOT grant Founder or Core Team privileges.',
+    '• Scan FRONT QR to verify live credential status.',
+    '• Revoked credentials show REVOKED on verification.',
+    `• Organizer-issued · Non-accredited qualification.`,
   ]
-  ctx.font = '500 16px sans-serif'
+  ctx.font = '500 15.5px sans-serif'
   ctx.fillStyle = '#d5e0ef'
   rules.forEach((line, i) => {
-    ctx.fillText(line, bx + 32, by + 122 + i * 28)
+    ctx.fillText(line, bx + 28, by + 118 + i * 28)
   })
+
+  // Dedicated Right Back-Side QR -> Official SALTICOR Website Homepage
+  const bqs = 186
+  const bqx = CARD_W - 56 - bqs // 769
+  const bqy = 236
+  const siteOrigin = (
+    typeof window !== 'undefined'
+      ? window.location.origin
+      : 'https://salticor-website.uttakaladeba-codes.workers.dev'
+  ).replace(/\/+$/, '')
+  const websiteQrData = await QRCode.toDataURL(`${siteOrigin}/`, {
+    width: 480,
+    margin: 1,
+    color: { dark: '#08090c', light: '#ffffff' },
+  })
+  const websiteQrImg = await loadSafeImage(websiteQrData)
+  if (websiteQrImg) {
+    drawCornerBrackets(ctx, bqx - 8, bqy - 8, bqs + 16, bqs + 16, 22, '#ff2e44', 3.2)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(bqx, bqy, bqs, bqs)
+    ctx.drawImage(websiteQrImg, bqx + 8, bqy + 8, bqs - 16, bqs - 16)
+  }
+  ctx.textAlign = 'center'
+  ctx.font = '700 12px monospace'
+  ctx.fillStyle = '#eef3fa'
+  ctx.fillText('VISIT SALTICOR WEBSITE', bqx + bqs / 2, bqy + bqs + 26)
+  ctx.textAlign = 'left'
 
   // Footer
   ctx.textAlign = 'center'

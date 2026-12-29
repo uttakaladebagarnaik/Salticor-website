@@ -3,6 +3,7 @@
 // password provisioning, hashed QR token verification, token rotation and Resend emails.
 
 import { otpVerificationEmail, statusChangeEmail, welcomeActiveEmail } from './email-templates'
+import { getSanitizedQuestionBank, gradeQuestionBankSubmission } from './questionBank'
 
 export interface Env {
   SUPABASE_URL: string
@@ -250,6 +251,75 @@ async function sendResendEmail(
   })
 
   return { status, messageId, errorSummary }
+}
+
+const GEMINI_FLASH_CANDIDATES = [
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+] as const
+
+async function callGeminiJson(
+  rawApiKey: string,
+  prompt: string,
+  temperature = 0.35,
+): Promise<{ ok: true; model: string; items: unknown[] } | { ok: false; model: 'none'; reason: string }> {
+  const apiKey = rawApiKey.trim()
+  const tryModel = async (model: string): Promise<{ status: number; items?: unknown[]; badJson?: boolean; timedOut?: boolean }> => {
+    const cleanModel = model.replace(/^models\//, '')
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 6000)
+    try {
+      const aiRes = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature, responseMimeType: 'application/json' },
+        }),
+      })
+      if (!aiRes.ok) return { status: aiRes.status }
+      const aiJson = (await aiRes.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+      }
+      const rawText = (aiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? '[]')
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim()
+      try {
+        const parsed = JSON.parse(rawText) as unknown
+        return Array.isArray(parsed) ? { status: 200, items: parsed } : { status: 200, badJson: true }
+      } catch {
+        return { status: 200, badJson: true }
+      }
+    } catch {
+      return { status: 504, timedOut: true }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  let lastStatus = 404
+  let sawInvalidJson = false
+  let sawRateLimit = false
+  for (const model of GEMINI_FLASH_CANDIDATES) {
+    const res = await tryModel(model)
+    if (res.status === 200 && res.items) return { ok: true, model, items: res.items }
+    if (res.status === 200 && res.badJson) { sawInvalidJson = true; continue }
+    if (res.status === 429) { sawRateLimit = true; lastStatus = 429; continue }
+    if (res.status === 503 || res.status === 504 || res.status === 404) { lastStatus = res.status; continue }
+    lastStatus = res.status
+    return { ok: false, model: 'none', reason: `gemini_http_${res.status}` }
+  }
+
+  return {
+    ok: false,
+    model: 'none',
+    reason: sawRateLimit ? 'rate_limited' : sawInvalidJson ? 'invalid_json' : `gemini_http_${lastStatus}`,
+  }
 }
 
 export default {
@@ -1719,28 +1789,15 @@ Return STRICT JSON array only (no markdown fences) where each item matches:
 Keep questions strictly beginner-friendly, practical, and free of harmful or exploit instructions.`
 
       try {
-        const aiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY.trim())}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
-            }),
-          },
-        )
-        if (!aiRes.ok) {
-          return json({ ok: false, ai_status: 'provider_error', error: `Gemini API returned HTTP ${aiRes.status}` }, 502, origin)
+        const gRes = await callGeminiJson(env.GEMINI_API_KEY, prompt, 0.4)
+        if (!gRes.ok) {
+          return json(
+            { ok: false, ai_status: gRes.reason, debug_gemini_model: 'none', error: `Gemini error: ${gRes.reason}` },
+            gRes.reason === 'rate_limited' ? 429 : 502,
+            origin,
+          )
         }
-        const aiJson = (await aiRes.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
-        }
-        const rawText = aiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? '[]'
-        const parsed = JSON.parse(rawText) as unknown
-        if (!Array.isArray(parsed)) {
-          return json({ ok: false, ai_status: 'invalid_output', error: 'AI response was not a JSON array.' }, 502, origin)
-        }
+        const parsed = gRes.items
 
         const sanitized = parsed
           .slice(0, count)
@@ -1789,7 +1846,7 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
           })
           .filter(Boolean)
 
-        return json({ ok: true, ai_status: 'generated', questions: sanitized }, 200, origin)
+        return json({ ok: true, ai_status: 'generated', debug_gemini_model: gRes.model, questions: sanitized }, 200, origin)
       } catch (err) {
         return json(
           { ok: false, ai_status: 'error', error: err instanceof Error ? err.message : 'Failed to parse AI output.' },
@@ -1860,155 +1917,12 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
         return copy
       }
 
-      let questionSource: 'ai' | 'seed_fallback' = 'seed_fallback'
-      let fallbackReason: 'missing_key' | 'rate_limited' | 'gemini_error' | 'invalid_json' | null = null
+      const questionSource = 'question_bank' as const
       let sanitizedQuestions: SanitizedQ[] = []
-      let storedRowsForDb: Array<Record<string, unknown>> = []
 
-      const expectedSandboxKind = (() => {
-        const s = `${subtrack} ${domain}`.toLowerCase()
-        if (s.includes('sql') || s.includes('data')) return 'sql'
-        if (s.includes('python') || s.includes('ai') || s.includes('ml') || s.includes('pandas') || s.includes('numpy')) return 'python'
-        if (s.includes('html') || s.includes('css') || s.includes('js') || s.includes('javascript') || s.includes('typescript') || s.includes('react') || s.includes('node') || s.includes('web')) return 'js'
-        return 'linux'
-      })()
-
-      // 1) Attempt Gemini 2.0 Flash generation if secret is configured
-      if (!env.GEMINI_API_KEY?.trim()) {
-        fallbackReason = 'missing_key'
-      } else {
-        const difficultyGuide =
-          level === 'beginner'
-            ? `DAY-1 ABSOLUTE BEGINNER ONLY (Class 10 / 1st-semester newcomer who just started today):
-- Keep every question VERY SHORT: 1 sentence, under 18 words, plain simple English.
-- ALLOWED ONLY:
-  * Basic definitions / acronyms (e.g., "What does HTML stand for?", "What is a variable?").
-  * Basic symbols, keywords, or tags (e.g., "Which tag creates a heading in HTML?", "Which symbol starts a comment in Python?").
-  * Tiny 1-line output (e.g., "What does print(2 + 3) display?").
-  * Terminal task: single basic command only (pwd, ls, whoami, echo hello, SELECT * FROM users;).
-  * Theory task: 1-2 line plain-English answer (e.g., "In one sentence, what is a password?" or "What is a loop used for?").
-- STRICTLY FORBIDDEN:
-  * NO pointers, memory management, generics, Rust ownership/borrowing, async/await, OOP inheritance/polymorphism, recursion, Big-O/time complexity, regex, SQL joins/subqueries, XSS/SQLi payload crafting, or multi-line tricky code tracing.
-  * NO trick questions or "which of the following is NOT..." wording.
-- GOOD vs BAD calibration:
-  * GOOD: "Which tag creates the largest heading in HTML?"
-  * BAD: "Which semantic HTML5 element violates ARIA landmarks when nested inside an aside?"`
-            : level === 'intermediate'
-            ? 'PRACTICAL USAGE: debugging short snippets, common concepts, practical queries/logic, standard workflows.'
-            : 'REAL-WORLD PROBLEM SOLVING: optimization, security trade-offs, deeper architecture and edge-case reasoning.'
-        const topicFocus = subtrack ? `${domain} — specifically focusing on "${subtrack}"` : domain
-        const strictTopicRule = subtrack
-          ? `STRICT TOPIC LOCK: EVERY single one of the 10 questions (all 8 MCQs, 1 theory, and 1 terminal task) MUST be strictly about "${subtrack}" (${domain}). Do NOT include Linux, Networking, AI, Python, or any other unrelated topic unless "${subtrack}" itself is that topic.`
-          : `STRICT TOPIC LOCK: EVERY single question MUST be strictly about "${domain}". Do NOT mix unrelated departments.`
-
-        const prompt = `Generate EXACTLY 10 ${level}-level questions for ${topicFocus}:
-${strictTopicRule}
-
-Difficulty calibration:
-${difficultyGuide}
-
-Required exact mix:
-- 8 ${level} "mcq" questions (4 short clear options each)
-- 1 ${level} "theory" question (with expected_keywords)
-- 1 ${level} "terminal" question (single simple simulated command/code matching "${subtrack || domain}", sandbox_kind MUST be "${expectedSandboxKind}")
-
-Return STRICT JSON array of 10 items only (no markdown fences) matching:
-- mcq: { "question_type": "mcq", "question_text": string, "options": [string, string, string, string], "correct_option_index": 0|1|2|3, "difficulty": "${level}" }
-- theory: { "question_type": "theory", "question_text": string, "expected_keywords": [string, ...], "min_keywords_match": 2, "difficulty": "${level}" }
-- terminal: { "question_type": "terminal", "question_text": string, "terminal_prompt": "salticor@exam:~$" | "sql>" | ">>>", "sandbox_kind": "${expectedSandboxKind}", "expected_command_pattern": string, "expected_keywords": [string, ...], "min_keywords_match": 1, "difficulty": "${level}" }`
-
-        try {
-          const aiRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY.trim())}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
-              }),
-            },
-          )
-          if (aiRes.status === 429) {
-            fallbackReason = 'rate_limited'
-          } else if (!aiRes.ok) {
-            fallbackReason = 'gemini_error'
-          } else {
-            const aiJson = (await aiRes.json()) as {
-              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
-            }
-            const rawText = aiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? '[]'
-            let parsed: unknown = null
-            try {
-              parsed = JSON.parse(rawText)
-            } catch {
-              fallbackReason = 'invalid_json'
-            }
-            if (Array.isArray(parsed)) {
-              for (const item of parsed.slice(0, 10)) {
-                if (!item || typeof item !== 'object') continue
-                const q = item as Record<string, unknown>
-                const t = String(q.question_type ?? '')
-                const text = String(q.question_text ?? '').trim()
-                if (text.length < 5) continue
-
-                const tempId = crypto.randomUUID()
-                if (t === 'mcq') {
-                  const opts = Array.isArray(q.options) ? q.options.map(o => String(o).trim()).filter(Boolean) : []
-                  const idx = Number(q.correct_option_index)
-                  if (opts.length !== 4 || !Number.isInteger(idx) || idx < 0 || idx > 3) continue
-                  storedRowsForDb.push({ department: domain, question_type: 'mcq', difficulty: level === 'beginner' ? 'basic' : level, question_text: text, options: opts, correct_option_index: idx, is_enabled: true })
-                  sanitizedQuestions.push({ id: tempId, question_type: 'mcq', question_text: text, shuffled_options: shuffleArr(opts) })
-                } else if (t === 'theory') {
-                  const kws = Array.isArray(q.expected_keywords) ? q.expected_keywords.map(k => String(k).trim().toLowerCase()).filter(Boolean) : []
-                  if (!kws.length) continue
-                  storedRowsForDb.push({ department: domain, question_type: 'theory', difficulty: level === 'beginner' ? 'basic' : level, question_text: text, expected_keywords: kws, min_keywords_match: Math.min(kws.length, Math.max(1, Number(q.min_keywords_match) || 2)), is_enabled: true })
-                  sanitizedQuestions.push({ id: tempId, question_type: 'theory', question_text: text })
-                } else if (t === 'terminal') {
-                  // Enforce sandbox_kind matching the chosen track
-                  const sk = expectedSandboxKind as 'linux' | 'sql' | 'python' | 'js'
-                  const pat = String(q.expected_command_pattern ?? '').trim().toLowerCase()
-                  const kws = Array.isArray(q.expected_keywords) ? q.expected_keywords.map(k => String(k).trim().toLowerCase()).filter(Boolean) : []
-                  if (!pat && !kws.length) continue
-                  const promptLabel = sk === 'sql' ? 'sql>' : sk === 'python' ? '>>>' : String(q.terminal_prompt ?? 'salticor@exam:~$').slice(0, 32)
-                  storedRowsForDb.push({ department: domain, question_type: 'terminal', difficulty: level === 'beginner' ? 'basic' : level, question_text: text, terminal_prompt: promptLabel, sandbox_kind: sk, expected_command_pattern: pat || kws[0], expected_keywords: kws, min_keywords_match: Math.max(1, Number(q.min_keywords_match) || 1), is_enabled: true })
-                  sanitizedQuestions.push({ id: tempId, question_type: 'terminal', question_text: text, terminal_prompt: promptLabel, sandbox_kind: sk })
-                }
-              }
-
-              if (sanitizedQuestions.length >= 3) {
-                questionSource = 'ai'
-                fallbackReason = null
-                // Persist AI questions + answers strictly server-side (never returned in HTTP response!)
-                if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
-                  await fetch(`${env.SUPABASE_URL}/rest/v1/exam_questions`, {
-                    method: 'POST',
-                    headers: {
-                      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-                      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-                      'Content-Type': 'application/json',
-                      Prefer: 'return=minimal',
-                    },
-                    body: JSON.stringify(storedRowsForDb),
-                  }).catch(() => undefined)
-                }
-              } else if (!fallbackReason) {
-                fallbackReason = 'invalid_json'
-              }
-            } else if (!fallbackReason) {
-              fallbackReason = 'invalid_json'
-            }
-          }
-        } catch {
-          sanitizedQuestions = []
-          questionSource = 'seed_fallback'
-          fallbackReason = 'gemini_error'
-        }
-      }
-
-      // 2) STRICT single-department fallback (NO cross-department mixing with general_tech or unrelated topics!)
-      if (sanitizedQuestions.length === 0 && env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
-        type DbSeedRow = {
+      // 1) Primary: Supabase public.exam_questions strictly matching the chosen department (ZERO cross-department mixing)
+      if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+        type DbQuestionRow = {
           id: string
           department?: string
           difficulty?: string
@@ -2030,14 +1944,14 @@ Return STRICT JSON array of 10 items only (no markdown fences) matching:
         ).catch(() => null)
 
         if (dbRes && dbRes.ok) {
-          const deptRows = (await dbRes.json()) as DbSeedRow[]
+          const deptRows = (await dbRes.json()) as DbQuestionRow[]
           const isBeginnerLike = (d?: string) => {
             const x = (d ?? '').toLowerCase()
             return x === 'beginner' || x === 'basic'
           }
           const seenIds = new Set<string>()
-          const picked: DbSeedRow[] = []
-          const addRows = (pool: DbSeedRow[]) => {
+          const picked: DbQuestionRow[] = []
+          const addRows = (pool: DbQuestionRow[]) => {
             for (const r of shuffleArr(pool)) {
               if (picked.length >= 10) break
               if (seenIds.has(r.id)) continue
@@ -2046,7 +1960,6 @@ Return STRICT JSON array of 10 items only (no markdown fences) matching:
             }
           }
 
-          // Strictly ONLY requested department (matching level first, then other rows in the SAME department)
           addRows(
             deptRows.filter(r =>
               level === 'beginner' ? isBeginnerLike(r.difficulty) : (r.difficulty ?? '').toLowerCase() === level,
@@ -2070,7 +1983,15 @@ Return STRICT JSON array of 10 items only (no markdown fences) matching:
             }
             return { id: r.id, question_type: 'theory', question_text: r.question_text }
           })
-          questionSource = 'seed_fallback'
+        }
+      }
+
+      // 2) Curated strictly on-topic Day-1 Beginner bank for the exact selected sub-track
+      //    Preferred whenever a curated 10-question sub-track bank exists and DB had fewer than 10 matching rows.
+      if (sanitizedQuestions.length < 10 && subtrack) {
+        const curated = getSanitizedQuestionBank(subtrack, shuffleArr)
+        if (curated.length === 10) {
+          sanitizedQuestions = curated
         }
       }
 
@@ -2078,8 +1999,8 @@ Return STRICT JSON array of 10 items only (no markdown fences) matching:
         return json(
           {
             ok: false,
-            question_source: 'seed_fallback',
-            error: 'No questions are currently available for this domain. Please try again after the Founder publishes questions or configures GEMINI_API_KEY.',
+            question_source: questionSource,
+            error: 'No questions are currently available for this track. Please contact SALTICOR leadership.',
           },
           503,
           origin,
@@ -2090,7 +2011,6 @@ Return STRICT JSON array of 10 items only (no markdown fences) matching:
         {
           ok: true,
           question_source: questionSource,
-          fallback_reason: questionSource === 'seed_fallback' ? (fallbackReason ?? 'gemini_error') : null,
           attempt_id: `onboarding-${crypto.randomUUID()}`,
           learner_id: appId ? `APPLICANT-${appId.slice(0, 6).toUpperCase()}` : 'APPLICANT',
           learner_name: applicantName,
@@ -2105,6 +2025,115 @@ Return STRICT JSON array of 10 items only (no markdown fences) matching:
           expires_at: expiresAt,
           max_violations: 3,
           questions: sanitizedQuestions,
+        },
+        200,
+        origin,
+      )
+    }
+
+    // Server-side grading for onboarding questionBank exams (never trusts client score, never leaks answer keys)
+    if (request.method === 'POST' && path === '/api/public/grade-domain-exam') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`grade-exam-ip:${ip}`, 15, 15 * 60 * 1000)) {
+        return json({ error: 'Too many submission requests. Please wait a moment.' }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        attempt_id?: string
+        department?: string
+        subtrack?: string
+        level?: string
+        answers?: Record<string, string>
+        question_ids?: string[]
+        applicant?: {
+          full_name?: string
+          email?: string
+          contact_number?: string | null
+          college?: string
+          course?: string
+          current_year?: string
+          photo_data_url?: string | null
+        }
+      }
+      const department = String(body.department ?? 'general_tech').trim().toLowerCase().slice(0, 60)
+      const subtrack = String(body.subtrack ?? '').trim().slice(0, 80)
+      const level = ['beginner', 'intermediate', 'professional'].includes(String(body.level ?? '').trim().toLowerCase())
+        ? String(body.level).trim().toLowerCase()
+        : 'beginner'
+      const answers = body.answers && typeof body.answers === 'object' ? body.answers : {}
+      const questionIds = Array.isArray(body.question_ids) ? body.question_ids.map(x => String(x)) : []
+
+      const graded = gradeQuestionBankSubmission(subtrack, answers, questionIds)
+
+      // STRICT RULE: ZERO Supabase writes if score_percent < 70!
+      let autoApproved = false
+      let learnerId: string | null = null
+      let certId: string | null = null
+      let verifyToken: string | null = null
+
+      if (graded.passed && body.applicant && env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+        const fullName = String(body.applicant.full_name ?? '').trim().slice(0, 140)
+        const email = String(body.applicant.email ?? '').trim().toLowerCase().slice(0, 180)
+        const rawPhoto = typeof body.applicant.photo_data_url === 'string' ? body.applicant.photo_data_url.trim() : ''
+        const safePhoto =
+          rawPhoto.length > 0 && rawPhoto.length <= 52000 && /^data:image\/(webp|jpeg|png);base64,/i.test(rawPhoto)
+            ? rawPhoto
+            : null
+
+        if (fullName.length >= 2 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          const rpcRes = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/server_auto_approve_passed_learner`, {
+            method: 'POST',
+            headers: {
+              apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+              Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              p_full_name: fullName,
+              p_email: email,
+              p_contact_number: body.applicant.contact_number ?? null,
+              p_college: String(body.applicant.college ?? '').trim().slice(0, 180),
+              p_course: String(body.applicant.course ?? '').trim().slice(0, 140),
+              p_current_year: String(body.applicant.current_year ?? '').trim().slice(0, 60),
+              p_department: department,
+              p_subtrack: subtrack || null,
+              p_level: level,
+              p_score_percentage: graded.score_percent,
+              p_photo_data_url: safePhoto,
+            }),
+          }).catch(() => null)
+
+          if (rpcRes && rpcRes.ok) {
+            const rpcData = (await rpcRes.json().catch(() => null)) as {
+              learner_id?: string
+              welcome_certificate_id?: string
+              verification_token?: string
+            } | null
+            if (rpcData?.learner_id) {
+              autoApproved = true
+              learnerId = rpcData.learner_id
+              certId = rpcData.welcome_certificate_id ?? null
+              verifyToken = rpcData.verification_token ?? null
+            }
+          }
+        }
+      }
+
+      return json(
+        {
+          ok: true,
+          attempt_id: String(body.attempt_id ?? ''),
+          score_percent: graded.score_percent,
+          score_percentage: graded.score_percent,
+          correct_count: graded.correct_count,
+          total_questions: graded.total_questions,
+          passed: graded.passed,
+          pass_percentage: 70,
+          auto_approved: autoApproved,
+          learner_id: learnerId,
+          welcome_certificate_id: certId,
+          verification_token: verifyToken,
+          submitted_at: new Date().toISOString(),
+          review: graded.review,
         },
         200,
         origin,

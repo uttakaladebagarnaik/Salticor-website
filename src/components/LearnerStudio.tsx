@@ -51,6 +51,7 @@ export function LearnerStudio({
 
   const [selectedId, setSelectedId] = useState<string>('__sample__')
   const [leadDept, setLeadDept] = useState<string>('cybersecurity')
+  const [testLocalPhoto, setTestLocalPhoto] = useState<string | null>(null)
   const [draft, setDraft] = useState<LearnerStudioConfig>(studio)
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState<'id' | 'pvc' | 'cert' | null>(null)
@@ -61,10 +62,13 @@ export function LearnerStudio({
     setDraft(studio)
   }, [studio])
 
-  const selectedLearner: LearnerCredentialData =
+  const baseLearner: LearnerCredentialData =
     selectedId === '__sample__'
       ? SAMPLE_LEARNER
       : learners.find(l => l.learner_id === selectedId) ?? SAMPLE_LEARNER
+  const selectedLearner: LearnerCredentialData = testLocalPhoto
+    ? { ...baseLearner, photo_data_url: testLocalPhoto }
+    : baseLearner
 
   const isSample = selectedId === '__sample__'
 
@@ -156,6 +160,21 @@ export function LearnerStudio({
     } finally {
       setSaving(false)
     }
+  }
+
+  const handlePickTestPhoto = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!ALLOWED_MIME[file.type]) {
+      setErrorMsg('Only PNG, JPEG, or WebP images are permitted for preview.')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setTestLocalPhoto(reader.result)
+    }
+    reader.readAsDataURL(file)
   }
 
   const handleUploadSignature = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -355,6 +374,15 @@ export function LearnerStudio({
           >
             Reset Labels
           </button>
+          <label className="button button-small button-outline" style={{ cursor: 'pointer' }}>
+            <Upload size={14} /> Test Local Photo
+            <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={handlePickTestPhoto} />
+          </label>
+          {testLocalPhoto && (
+            <button type="button" className="text-button" onClick={() => setTestLocalPhoto(null)}>
+              Clear Photo
+            </button>
+          )}
         </div>
 
         {/* Editable Labels */}

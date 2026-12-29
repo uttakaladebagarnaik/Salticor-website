@@ -13,6 +13,8 @@ import {
   Printer,
   RefreshCw,
   Search,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react'
 import { supabase } from '../supabase'
@@ -52,6 +54,8 @@ type LearnerRow = LearnerCredentialData & {
   contact_number: string | null
   revoked_at: string | null
   revoked_reason: string | null
+  mail_sent_at?: string | null
+  score_percentage?: number | null
 }
 
 type HistoryRow = {
@@ -71,11 +75,13 @@ export function LearnerManager() {
   const [loading, setLoading] = useState(true)
   const [migrationMissing, setMigrationMissing] = useState(false)
   const [query, setQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'mail_pending'>('approved')
   const [selectedApp, setSelectedApp] = useState<ApplicationRow | null>(null)
   const [reviewNotes, setReviewNotes] = useState('')
   const [revokeTarget, setRevokeTarget] = useState<LearnerRow | null>(null)
   const [revokeReason, setRevokeReason] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'application' | 'learner'; id: string; label: string } | null>(null)
+  const [localPhotos, setLocalPhotos] = useState<Record<string, string>>({})
   const [busyId, setBusyId] = useState<string | null>(null)
   // Stores raw ~244-bit verification tokens (two UUIDv4 values) returned ONCE from approve / rotate RPCs (never persisted in DB)
   const [issuedTokens, setIssuedTokens] = useState<Record<string, string>>({})
@@ -104,7 +110,7 @@ export function LearnerManager() {
     const [lrnRes, histRes] = await Promise.all([
       supabase
         .from('learners')
-        .select('id,learner_id,application_id,full_name,email,contact_number,college,course,current_year,technical_interests,skills,github_url,linkedin_url,status,welcome_certificate_id,issued_at,revoked_at,revoked_reason')
+        .select('id,learner_id,application_id,full_name,email,contact_number,college,course,current_year,technical_interests,skills,github_url,linkedin_url,status,welcome_certificate_id,issued_at,revoked_at,revoked_reason,mail_sent_at,subtrack,level,score_percentage,photo_data_url')
         .order('issued_at', { ascending: false }),
       supabase.from('learner_application_history').select('id,application_id,action,notes,created_at').order('created_at', { ascending: false }),
     ])
@@ -168,9 +174,13 @@ export function LearnerManager() {
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase()
     return applications.filter(app => {
-      if (statusFilter !== 'all' && app.status !== statusFilter) return false
-      if (!q) return true
       const lrn = learnerByAppId.get(app.id)
+      if (statusFilter === 'mail_pending') {
+        if (app.status !== 'approved' || !lrn || lrn.status === 'revoked' || Boolean(lrn.mail_sent_at)) return false
+      } else if (statusFilter !== 'all' && app.status !== statusFilter) {
+        return false
+      }
+      if (!q) return true
       return (
         app.full_name.toLowerCase().includes(q) ||
         app.email.toLowerCase().includes(q) ||
@@ -280,6 +290,56 @@ export function LearnerManager() {
     }
   }
 
+  const withPhoto = (learner: LearnerRow, token: string): LearnerCredentialData => ({
+    ...learner,
+    verification_token: token,
+    photo_data_url: localPhotos[learner.learner_id] || learner.photo_data_url || null,
+  })
+
+  const handlePickLocalPhoto = (learnerId: string, file?: File) => {
+    if (!file) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setErrorMsg('Only PNG, JPEG, or WebP images are permitted.')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setLocalPhotos(prev => ({ ...prev, [learnerId]: reader.result as string }))
+      }
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const handlePermanentDelete = async () => {
+    if (!supabase || !deleteTarget) return
+    setBusyId(`del-${deleteTarget.id}`)
+    setErrorMsg('')
+    setMessage('')
+    try {
+      const { error } = await supabase.rpc('admin_delete_learner_record', {
+        p_record_kind: deleteTarget.kind,
+        p_record_id: deleteTarget.id,
+      })
+      if (error) {
+        setErrorMsg(`Permanent delete failed: ${error.message}`)
+        return
+      }
+      if (deleteTarget.kind === 'learner') {
+        const target = learners.find(l => l.id === deleteTarget.id)
+        setLearners(prev => prev.filter(l => l.id !== deleteTarget.id))
+        if (target) setApplications(prev => prev.filter(a => a.id !== target.application_id))
+      } else {
+        setApplications(prev => prev.filter(a => a.id !== deleteTarget.id))
+        setLearners(prev => prev.filter(l => l.application_id !== deleteTarget.id))
+      }
+      setMessage(`Permanently deleted ${deleteTarget.label}.`)
+      setDeleteTarget(null)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   const handleDownloadId = async (learner: LearnerRow) => {
     setBusyId(`id-${learner.learner_id}`)
     setErrorMsg('')
@@ -287,7 +347,7 @@ export function LearnerManager() {
     try {
       const token = await ensureVerificationToken(learner)
       if (!token) return
-      const filename = await downloadLearnerIdCardPdf({ ...learner, verification_token: token }, studioConfig)
+      const filename = await downloadLearnerIdCardPdf(withPhoto(learner, token), studioConfig)
       setMessage(`Downloaded ${filename} with secure opaque QR token.`)
     } catch (err) {
       setErrorMsg(`Learner ID card download failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
@@ -303,7 +363,7 @@ export function LearnerManager() {
     try {
       const token = await ensureVerificationToken(learner)
       if (!token) return
-      const filename = await downloadLearnerIdCardPvcPdf({ ...learner, verification_token: token }, studioConfig)
+      const filename = await downloadLearnerIdCardPvcPdf(withPhoto(learner, token), studioConfig)
       setMessage(`Downloaded ${filename} (A4 · exact 85.6 × 54.0 mm with crop marks).`)
     } catch (err) {
       setErrorMsg(`Learner PVC PDF download failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
@@ -319,7 +379,7 @@ export function LearnerManager() {
     try {
       const token = await ensureVerificationToken(learner)
       if (!token) return
-      const filename = await downloadLearnerCertificatePdf({ ...learner, verification_token: token }, studioConfig)
+      const filename = await downloadLearnerCertificatePdf(withPhoto(learner, token), studioConfig)
       setMessage(`Downloaded ${filename} with secure opaque QR token.`)
     } catch (err) {
       setErrorMsg(`Welcome certificate download failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
@@ -335,7 +395,7 @@ export function LearnerManager() {
     try {
       const token = await ensureVerificationToken(learner)
       if (!token) return
-      const subjectData = { ...learner, verification_token: token }
+      const subjectData = withPhoto(learner, token)
       await downloadLearnerIdCardPdf(subjectData, studioConfig)
       await downloadLearnerCertificatePdf(subjectData, studioConfig)
 
@@ -364,6 +424,18 @@ export function LearnerManager() {
 
       const mailto = `mailto:${encodeURIComponent(learner.email)}?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(mailBody)}`
       window.location.href = mailto
+
+      // Immediately mark mail_sent_at in DB & update local state so Mail Pending counter decrements
+      if (supabase) {
+        const { error: mailErr } = await supabase.rpc('admin_set_learner_mail_status', {
+          p_learner_id: learner.learner_id,
+          p_sent: true,
+        })
+        if (!mailErr) {
+          const nowIso = new Date().toISOString()
+          setLearners(prev => prev.map(l => (l.learner_id === learner.learner_id ? { ...l, mail_sent_at: nowIso } : l)))
+        }
+      }
       setMessage('PDFs downloaded — attach them in Outlook/Mail and click Send.')
     } catch (err) {
       setErrorMsg(`Send to Mail failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
@@ -372,9 +444,30 @@ export function LearnerManager() {
     }
   }
 
-  const pendingCount = applications.filter(a => a.status === 'pending').length
-  const approvedCount = applications.filter(a => a.status === 'approved').length
-  const rejectedCount = applications.filter(a => a.status === 'rejected').length
+  const handleToggleMailStatus = async (learner: LearnerRow, sent: boolean) => {
+    if (!supabase) return
+    setBusyId(`ms-${learner.learner_id}`)
+    setErrorMsg('')
+    try {
+      const { error } = await supabase.rpc('admin_set_learner_mail_status', {
+        p_learner_id: learner.learner_id,
+        p_sent: sent,
+      })
+      if (error) {
+        setErrorMsg(`Could not update mail status: ${error.message}`)
+        return
+      }
+      const nextVal = sent ? new Date().toISOString() : null
+      setLearners(prev => prev.map(l => (l.learner_id === learner.learner_id ? { ...l, mail_sent_at: nextVal } : l)))
+      setMessage(sent ? `Marked ${learner.learner_id} as Mailed.` : `Reset ${learner.learner_id} to Mail Pending.`)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const verifiedLearners = learners.filter(l => l.status !== 'revoked')
+  const mailPendingCount = verifiedLearners.filter(l => !l.mail_sent_at).length
+  const mailedCount = verifiedLearners.filter(l => Boolean(l.mail_sent_at)).length
 
   return (
     <div className="eco-panel-stack">
@@ -415,27 +508,40 @@ export function LearnerManager() {
       ) : (
         <>
           <div className="admin-stats">
-        <div>
-          <span>TOTAL APPLICATIONS</span>
-          <b>{applications.length}</b>
-          <small>Join SALTICOR submissions</small>
-        </div>
-        <div>
-          <span>PENDING REVIEW</span>
-          <b>{pendingCount}</b>
-          <small>Awaiting Founder decision</small>
-        </div>
-        <div>
-          <span>APPROVED LEARNERS</span>
-          <b>{approvedCount}</b>
-          <small>Separate SLC-LRN identity</small>
-        </div>
-        <div>
-          <span>REJECTED</span>
-          <b>{rejectedCount}</b>
-          <small>Declined applications</small>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('mail_pending')}
+              style={{
+                textAlign: 'left',
+                cursor: 'pointer',
+                background: statusFilter === 'mail_pending' ? 'rgba(255,46,68,0.16)' : '#060a13',
+                border: statusFilter === 'mail_pending' ? '1.5px solid #ff2e44' : '1px solid rgba(255,46,68,0.45)',
+              }}
+            >
+              <span style={{ color: '#ff5d73' }}>MAIL PENDING</span>
+              <b>{mailPendingCount}</b>
+              <small>Click to filter unmailed learners</small>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('approved')}
+              style={{
+                textAlign: 'left',
+                cursor: 'pointer',
+                background: statusFilter === 'approved' ? 'rgba(255,255,255,0.06)' : '#060a13',
+                border: statusFilter === 'approved' ? '1.5px solid #eef3fa' : '1px solid var(--line)',
+              }}
+            >
+              <span>VERIFIED LEARNERS</span>
+              <b>{verifiedLearners.length}</b>
+              <small>Passed 70%+ / Approved</small>
+            </button>
+            <div>
+              <span>MAILED</span>
+              <b>{mailedCount}</b>
+              <small>Credentials sent via Mail</small>
+            </div>
+          </div>
 
       {migrationMissing && (
         <div className="form-error" role="alert">
@@ -471,12 +577,13 @@ export function LearnerManager() {
             </div>
             <select
               value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value as 'all' | 'pending' | 'approved' | 'rejected')}
+              onChange={e => setStatusFilter(e.target.value as 'all' | 'pending' | 'approved' | 'rejected' | 'mail_pending')}
               style={{ padding: '7px 10px', background: '#060a13', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
             >
+              <option value="approved">Verified</option>
+              <option value="mail_pending">Mail Pending</option>
               <option value="all">All statuses</option>
               <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
               <option value="rejected">Rejected</option>
             </select>
           </div>
@@ -583,6 +690,27 @@ export function LearnerManager() {
 
                     {learner && (
                       <>
+                        <label className="text-button" style={{ cursor: 'pointer' }}>
+                          <Upload size={13} /> {localPhotos[learner.learner_id] ? 'Photo Ready' : 'Pick Photo'}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            hidden
+                            onChange={e => {
+                              handlePickLocalPhoto(learner.learner_id, e.target.files?.[0])
+                              e.target.value = ''
+                            }}
+                          />
+                        </label>
+                        {localPhotos[learner.learner_id] && (
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => setLocalPhotos(prev => { const next = { ...prev }; delete next[learner.learner_id]; return next })}
+                          >
+                            Clear
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={busyId !== null}
@@ -619,6 +747,14 @@ export function LearnerManager() {
                           {busyId === `mail-${learner.learner_id}` ? <Loader2 size={13} className="spin" /> : <Mail size={13} />}
                           Send to Mail
                         </button>
+                        <button
+                          type="button"
+                          disabled={busyId !== null}
+                          className="text-button"
+                          onClick={() => void handleToggleMailStatus(learner, !learner.mail_sent_at)}
+                        >
+                          {learner.mail_sent_at ? 'Reset to Pending' : 'Mark as Mailed'}
+                        </button>
                         {issuedTokens[learner.learner_id] && (
                           <a
                             className="text-button"
@@ -653,6 +789,21 @@ export function LearnerManager() {
                         )}
                       </>
                     )}
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      className="button button-small button-outline"
+                      style={{ color: '#ff5d73', borderColor: 'rgba(255,46,68,0.45)', marginLeft: 'auto' }}
+                      onClick={() =>
+                        setDeleteTarget(
+                          learner
+                            ? { kind: 'learner', id: learner.id, label: `${learner.full_name} (${learner.learner_id})` }
+                            : { kind: 'application', id: app.id, label: `${app.full_name} (application)` },
+                        )
+                      }
+                    >
+                      <Trash2 size={13} /> Delete
+                    </button>
                   </div>
                 </div>
               )
@@ -794,6 +945,40 @@ export function LearnerManager() {
               </button>
               <button type="button" className="button button-small button-outline" onClick={() => setRevokeTarget(null)}>
                 Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Permanent Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 90,
+            background: 'rgba(2,4,9,0.85)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: 16,
+          }}
+        >
+          <div className="eco-card" style={{ width: '100%', maxWidth: 460, border: '1.5px solid #ff2e44' }}>
+            <span className="panel-label" style={{ color: '#ff5d73' }}>PERMANENT DELETE</span>
+            <p className="dashboard-muted">
+              Permanently delete <strong>{deleteTarget.label}</strong> from the database? This cannot be undone.
+            </p>
+            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+              <button type="button" className="button button-small button-outline" onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId !== null}
+                className="button button-small button-red"
+                onClick={() => void handlePermanentDelete()}
+              >
+                <Trash2 size={13} /> Confirm Permanent Delete
               </button>
             </div>
           </div>

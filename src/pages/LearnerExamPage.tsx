@@ -56,6 +56,15 @@ type ActiveAttempt = {
   questions: ExamQuestionClient[]
 }
 
+type ReviewItem = {
+  question_id: string
+  question_text: string
+  question_type: 'mcq' | 'theory' | 'terminal'
+  your_answer: string
+  is_correct: boolean
+  status_label: 'CORRECT' | 'INCORRECT'
+}
+
 type ExamResult = {
   attempt_id: string
   learner_id: string
@@ -74,6 +83,7 @@ type ExamResult = {
   submitted_at: string
   assessment_certificate_id: string | null
   verification_token: string | null
+  review?: ReviewItem[]
 }
 
 type TermLine = { cmd: string; out: string; err?: boolean }
@@ -144,13 +154,12 @@ export function LearnerExamPage() {
   const [learnerIdInput, setLearnerIdInput] = useState('')
   const [loadingExams, setLoadingExams] = useState(true)
   const [preparingAi, setPreparingAi] = useState(false)
-  const [questionSource, setQuestionSource] = useState<'ai' | 'seed_fallback' | null>(null)
-  const [fallbackReason, setFallbackReason] = useState<string | null>(null)
   const autoStartedRef = useRef(false)
 
   const [attempt, setAttempt] = useState<ActiveAttempt | null>(null)
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [answerTexts, setAnswerTexts] = useState<Record<string, string>>({})
   const [flagged, setFlagged] = useState<Record<string, boolean>>({})
   const [termLogs, setTermLogs] = useState<Record<string, TermLine[]>>({})
   const [termDrafts, setTermDrafts] = useState<Record<string, string>>({})
@@ -169,12 +178,14 @@ export function LearnerExamPage() {
   const submittedRef = useRef(false)
   const attemptRef = useRef<ActiveAttempt | null>(null)
   const answersRef = useRef<Record<string, string>>({})
+  const answerTextsRef = useRef<Record<string, string>>({})
   const violationLockRef = useRef(0)
   const violationsRef = useRef(0)
   const examStartedAtRef = useRef(0)
 
   attemptRef.current = attempt
   answersRef.current = answers
+  answerTextsRef.current = answerTexts
   violationsRef.current = violations
 
   useEffect(() => {
@@ -213,6 +224,95 @@ export function LearnerExamPage() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
       if (current.attempt_id.startsWith('onboarding-')) {
+        const apiBase = getApiBase()
+        const gradePayloadAnswers: Record<string, string> = {}
+        for (const item of current.questions) {
+          gradePayloadAnswers[item.id] =
+            item.question_type === 'mcq'
+              ? answerTextsRef.current[item.id] ?? ''
+              : answersRef.current[item.id] ?? ''
+        }
+        let scorePct = 0
+        let correctCnt = 0
+        let totalCnt = current.questions.length
+        let didPass = false
+        let subAt = new Date().toISOString()
+        let reviewItems: ReviewItem[] = []
+
+        let pendingApplicant: Record<string, unknown> | undefined
+        try {
+          const rawPending = window.sessionStorage.getItem('salticor_pending_applicant')
+          if (rawPending) pendingApplicant = JSON.parse(rawPending) as Record<string, unknown>
+        } catch {
+          pendingApplicant = undefined
+        }
+
+        if (apiBase) {
+          const gRes = await fetch(`${apiBase}/api/public/grade-domain-exam`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              attempt_id: current.attempt_id,
+              department: current.department,
+              subtrack: onboardingSubtrack || undefined,
+              level: onboardingLevel,
+              answers: gradePayloadAnswers,
+              question_ids: current.questions.map(item => item.id),
+              applicant: pendingApplicant,
+            }),
+          })
+          const gJson = (await gRes.json().catch(() => ({}))) as {
+            ok?: boolean
+            error?: string
+            score_percent?: number
+            correct_count?: number
+            total_questions?: number
+            passed?: boolean
+            auto_approved?: boolean
+            learner_id?: string | null
+            welcome_certificate_id?: string | null
+            verification_token?: string | null
+            submitted_at?: string
+            review?: ReviewItem[]
+          }
+          if (!gRes.ok || !gJson.ok) {
+            submittedRef.current = false
+            setErrorMsg(gJson.error ?? 'Could not grade exam submission. Please retry.')
+            return
+          }
+          scorePct = Number(gJson.score_percent ?? 0)
+          correctCnt = Number(gJson.correct_count ?? 0)
+          totalCnt = Number(gJson.total_questions ?? current.questions.length)
+          didPass = Boolean(gJson.passed)
+          subAt = gJson.submitted_at ?? subAt
+          reviewItems = Array.isArray(gJson.review) ? gJson.review : []
+          try { window.sessionStorage.removeItem('salticor_pending_applicant') } catch { /* ignore */ }
+
+          setResult({
+            attempt_id: current.attempt_id,
+            learner_id: gJson.learner_id || current.learner_id,
+            learner_name: current.learner_name,
+            college: String(pendingApplicant?.college ?? ''),
+            course: current.department,
+            current_year: String(pendingApplicant?.current_year ?? ''),
+            exam_name: current.title,
+            department: current.department,
+            score_percentage: scorePct,
+            correct_count: correctCnt,
+            total_questions: totalCnt,
+            pass_percentage: current.pass_percentage,
+            passed: didPass,
+            status: reason,
+            submitted_at: subAt,
+            assessment_certificate_id: gJson.welcome_certificate_id ?? null,
+            verification_token: gJson.verification_token ?? null,
+            review: reviewItems,
+          })
+          setAttempt(null)
+          return
+        }
+
+        try { window.sessionStorage.removeItem('salticor_pending_applicant') } catch { /* ignore */ }
         setResult({
           attempt_id: current.attempt_id,
           learner_id: current.learner_id,
@@ -222,15 +322,16 @@ export function LearnerExamPage() {
           current_year: '',
           exam_name: current.title,
           department: current.department,
-          score_percentage: 0,
-          correct_count: 0,
-          total_questions: current.questions.length,
+          score_percentage: scorePct,
+          correct_count: correctCnt,
+          total_questions: totalCnt,
           pass_percentage: current.pass_percentage,
-          passed: false,
+          passed: didPass,
           status: reason,
-          submitted_at: new Date().toISOString(),
+          submitted_at: subAt,
           assessment_certificate_id: null,
           verification_token: null,
+          review: reviewItems,
         })
         setAttempt(null)
         return
@@ -356,11 +457,14 @@ export function LearnerExamPage() {
     }
     setPreparingAi(true)
     setErrorMsg('')
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), 15000)
     try {
       try { await document.documentElement.requestFullscreen() } catch { /* warning handled naturally */ }
       const res = await fetch(`${apiBase}/api/public/prepare-domain-exam`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
         body: JSON.stringify({
           application_id: appId || undefined,
           domain,
@@ -372,21 +476,18 @@ export function LearnerExamPage() {
       const data = (await res.json().catch(() => ({}))) as ActiveAttempt & {
         ok?: boolean
         error?: string
-        question_source?: 'ai' | 'seed_fallback'
-        fallback_reason?: string | null
       }
       if (!res.ok || !data.ok) {
         if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
-        setErrorMsg(data.error ?? 'Could not prepare your personalized domain assessment.')
+        setErrorMsg(data.error ?? 'Could not prepare your assessment. Please retry.')
         return
       }
       submittedRef.current = false
       examStartedAtRef.current = Date.now()
       violationsRef.current = 0
       setShowConfirmSubmit(false)
-      setQuestionSource(data.question_source ?? 'seed_fallback')
-      setFallbackReason(data.fallback_reason ?? null)
       setAnswers({})
+      setAnswerTexts({})
       setFlagged({})
       setTermLogs({})
       setTermDrafts({})
@@ -395,8 +496,10 @@ export function LearnerExamPage() {
       setAttempt(data)
     } catch (err) {
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
-      setErrorMsg(err instanceof Error ? err.message : 'Network error preparing exam.')
+      const isAbort = err instanceof DOMException && err.name === 'AbortError'
+      setErrorMsg(isAbort ? 'Request timed out after 15 seconds. Please check your connection and retry.' : err instanceof Error ? err.message : 'Network error preparing exam.')
     } finally {
+      window.clearTimeout(timer)
       setPreparingAi(false)
     }
   }, [])
@@ -434,6 +537,7 @@ export function LearnerExamPage() {
       violationsRef.current = 0
       setShowConfirmSubmit(false)
       setAnswers({})
+      setAnswerTexts({})
       setFlagged({})
       setTermLogs({})
       setTermDrafts({})
@@ -547,10 +651,13 @@ export function LearnerExamPage() {
           <div>
             <strong style={{ color: '#fff', fontSize: 15 }}>{attempt.title}</strong>
             <div style={{ fontSize: 11.5, color: '#94a8c4', fontFamily: 'monospace' }}>
-              {attempt.department.toUpperCase()} · {attempt.learner_id} · IN PROGRESS{questionSource ? ` · ${questionSource === 'ai' ? 'AI Generated' : `Practice Bank${fallbackReason ? ` · ${fallbackReason}` : ''}`}` : ''}
+              {attempt.department.toUpperCase()}
+              {onboardingSubtrack ? ` / ${onboardingSubtrack}` : ''}
+              {onboardingLevel ? ` / ${onboardingLevel.toUpperCase()}` : ''}
+              {` · ${attempt.learner_id} · IN PROGRESS`}
             </div>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', fontFamily: 'monospace', fontSize: 13 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', fontFamily: 'monospace', fontSize: 13 }}>
             <span>PROGRESS: <strong>{answeredCount}/{attempt.questions.length}</strong></span>
             <span style={{ color: violations > 0 ? '#ff5d73' : '#c8d6e8' }}>
               <AlertTriangle size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} />
@@ -644,7 +751,10 @@ export function LearnerExamPage() {
                     <button
                       key={optIdx}
                       type="button"
-                      onClick={() => setAnswers(prev => ({ ...prev, [q.id]: String(optIdx) }))}
+                      onClick={() => {
+                        setAnswers(prev => ({ ...prev, [q.id]: String(optIdx) }))
+                        setAnswerTexts(prev => ({ ...prev, [q.id]: opt }))
+                      }}
                       style={{
                         textAlign: 'left',
                         padding: '12px 16px',
@@ -951,6 +1061,49 @@ export function LearnerExamPage() {
           <div style={{ fontSize: 12, color: '#8fa6c4' }}>
             Organizer-issued credential by SALTICOR. Not a government-registered or accredited academic qualification.
           </div>
+
+          {/* Post-Submit Question Review Breakdown */}
+          {Array.isArray(result.review) && result.review.length > 0 && (
+            <div style={{ display: 'grid', gap: 10, paddingTop: 14, borderTop: '1px solid rgba(200,214,232,0.16)' }}>
+              <div style={{ fontFamily: 'monospace', fontSize: 12, color: '#94a8c4', fontWeight: 700 }}>
+                QUESTION REVIEW ({result.correct_count}/{result.total_questions} CORRECT)
+              </div>
+              {result.review.map((item, idx) => (
+                <div
+                  key={item.question_id}
+                  style={{
+                    padding: 12,
+                    background: '#060a13',
+                    border: `1px solid ${item.is_correct ? 'rgba(16,232,122,0.45)' : 'rgba(255,46,68,0.45)'}`,
+                    display: 'grid',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <span style={{ fontSize: 13.5, color: '#eef3fa', fontWeight: 600 }}>
+                      Q{idx + 1}. {item.question_text}
+                    </span>
+                    <span
+                      style={{
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: 800,
+                        padding: '2px 8px',
+                        flexShrink: 0,
+                        border: `1px solid ${item.is_correct ? '#10e87a' : '#ff2e44'}`,
+                        color: item.is_correct ? '#10e87a' : '#ff5d73',
+                      }}
+                    >
+                      {item.status_label}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: '#9db1cc' }}>
+                    Your answer: <strong style={{ color: '#e6eef9' }}>{item.your_answer}</strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <div className="eco-card" style={{ display: 'grid', gap: 16 }}>
