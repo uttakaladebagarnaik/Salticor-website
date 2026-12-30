@@ -1,0 +1,158 @@
+{
+  "generatedAt": "2026-12-30T08:17:21.725Z",
+  "grandTotal": 3570,
+  "topics": [
+    {
+      "slug": "python",
+      "name": "Python",
+      "description": "Syntax, slicing, comprehensions, OOP, complexity & generators",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "subtopics": [
+        "Bitwise Operations",
+        "Closures & Decorators",
+        "Complexity & Internals",
+        "Comprehensions",
+        "Data Types",
+        "Generators & Itertools",
+        "Lambda & Functional",
+        "Loops & range()",
+        "Operators & Output",
+        "Strings & Slicing"
+      ],
+      "sizeKb": 154.8
+    },
+    {
+      "slug": "c",
+      "name": "C Programming",
+      "description": "Pointers, arrays, sizeof, bitwise ops, structs & memory safety",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "subtopics": [
+        "Arithmetic & Types",
+        "Arrays & sizeof",
+        "Bit Manipulation",
+        "Bitwise Operators",
+        "Memory & Alignment",
+        "Pointer Arithmetic",
+        "Strings & Null Terminator"
+      ],
+      "sizeKb": 148.9
+    },
+    {
+      "slug": "java",
+      "name": "Java",
+      "description": "Basics, collections, streams, generics, JVM & concurrency",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "subtopics": [
+        "Basics & Output",
+        "Collections",
+        "Concurrency",
+        "Generics & JVM",
+        "Loops & Arrays",
+        "Streams & Collectors",
+        "Streams & Lambdas",
+        "Strings"
+      ],
+      "sizeKb": 159.8
+    },
+    {
+      "slug": "sql",
+      "name": "SQL",
+      "description": "Queries, JOINs, GROUP BY/HAVING, window functions & indexing",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "subtopics": [
+        "Aggregates",
+        "GROUP BY",
+        "HAVING vs WHERE",
+        "Indexing & B-Trees",
+        "JOINs",
+        "LIMIT & OFFSET",
+        "Window Functions"
+      ],
+      "sizeKb": 169.1
+    },
+    {
+      "slug": "dsa",
+      "name": "DSA",
+      "description": "Arrays, binary search, trees, graphs, DP & Master Theorem",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "subtopics": [
+        "Arrays",
+        "Binary Search",
+        "Dynamic Programming",
+        "Graphs",
+        "Master Theorem",
+        "Minimum Spanning Tree",
+        "Sliding Window",
+        "Trees",
+        "Trees & Heaps"
+      ],
+      "sizeKb": 156.6
+    },
+    {
+      "slug": "linux-networking",
+      "name": "Linux & Networking",
+      "description": "chmod permissions, ports, protocols & CIDR subnetting math",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "subtopics": [
+        "CIDR & Subnetting",
+        "Linux Permissions",
+        "Subnet Broadcast Math",
+        "TCP/UDP Ports"
+      ],
+      "sizeKb": 179
+    },
+    {
+      "slug": "cybersecurity",
+      "name": "Cybersecurity",
+      "description": "CIA triad, authentication, OWASP defenses & crypto math",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "subtopics": [
+        "Authentication",
+        "CIA Triad",
+        "Cryptography Math",
+        "Hash Security",
+        "Key Space & Hashing",
+        "Network Defense",
+        "OWASP Defense",
+        "Password Entropy",
+        "Web Security"
+      ],
+      "sizeKb": 191.8
+    }
+  ]
+}

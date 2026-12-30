@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -29,6 +29,26 @@ import { getApiBase } from '../lib/api'
 
 type PracticeMode = 'dsa' | 'mcq'
 type StatusFilter = 'All' | 'Solved' | 'Unsolved' | 'Saved'
+
+type PackQuestion = ConceptQuestion & { subtopic?: string }
+
+type ManifestTopic = {
+  slug: string
+  name: string
+  description: string
+  total: number
+  counts: { Beginner: number; Intermediate: number; Advanced: number }
+  subtopics: string[]
+  sizeKb: number
+}
+
+type PackManifest = {
+  generatedAt: string
+  grandTotal: number
+  topics: ManifestTopic[]
+}
+
+const PACK_PAGE_SIZE = 20
 
 type PracticeProgress = {
   solvedDsa: string[]
@@ -138,7 +158,15 @@ export function PracticePage() {
   const [revealedHints, setRevealedHints] = useState<Record<string, number>>({})
   const [showApproach, setShowApproach] = useState<Record<string, boolean>>({})
 
-  // MCQ Drill state
+  // MCQ Drill state (lazy-loaded topic packs)
+  const [manifest, setManifest] = useState<PackManifest | null>(null)
+  const [manifestErr, setManifestErr] = useState<string | null>(null)
+  const [selectedPackSlug, setSelectedPackSlug] = useState<string>('python')
+  const [packItems, setPackItems] = useState<PackQuestion[]>([])
+  const [packLoading, setPackLoading] = useState(false)
+  const [packErr, setPackErr] = useState<string | null>(null)
+  const [packPage, setPackPage] = useState(1)
+  const packCacheRef = useRef<Record<string, PackQuestion[]>>({})
   const [selectedMcqId, setSelectedMcqId] = useState<string>(CONCEPT_QUESTIONS[0]?.id ?? '')
   const [mcqChoice, setMcqChoice] = useState<Record<string, number>>({})
 
@@ -156,13 +184,79 @@ export function PracticePage() {
     }
   }, [progress])
 
+  // Fetch topic pack manifest once when Topic Practice is opened
+  useEffect(() => {
+    if (mode !== 'mcq' || manifest || manifestErr) return
+    let cancelled = false
+    fetch('/practice-packs/manifest.json')
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return res.json() as Promise<PackManifest>
+      })
+      .then(data => {
+        if (cancelled) return
+        setManifest(data)
+        if (data.topics?.length && !data.topics.some(t => t.slug === selectedPackSlug)) {
+          setSelectedPackSlug(data.topics[0].slug)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setManifestErr('Could not load topic catalog. Showing built-in starter set.')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [mode, manifest, manifestErr, selectedPackSlug])
+
+  // Lazy-fetch selected topic JSON pack with in-memory caching
+  useEffect(() => {
+    if (mode !== 'mcq' || !selectedPackSlug) return
+    const cached = packCacheRef.current[selectedPackSlug]
+    if (cached) {
+      setPackItems(cached)
+      setPackErr(null)
+      setPackLoading(false)
+      setPackPage(1)
+      setSelectedMcqId(cached[0]?.id ?? '')
+      return
+    }
+    let cancelled = false
+    setPackLoading(true)
+    setPackErr(null)
+    fetch(`/practice-packs/${encodeURIComponent(selectedPackSlug)}.json`)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return res.json() as Promise<PackQuestion[]>
+      })
+      .then(data => {
+        if (cancelled) return
+        packCacheRef.current[selectedPackSlug] = data
+        setPackItems(data)
+        setPackPage(1)
+        setSelectedMcqId(data[0]?.id ?? '')
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPackErr('Could not load this topic pack. Showing starter questions.')
+          setPackItems(CONCEPT_QUESTIONS)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPackLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [mode, selectedPackSlug])
+
   const dsaTopics = useMemo(
     () => ['All', ...Array.from(new Set(DSA_PROBLEMS.map(p => p.topic))).sort()],
     [],
   )
+  const activeMcqBank: PackQuestion[] = packItems.length > 0 ? packItems : CONCEPT_QUESTIONS
   const mcqTopics = useMemo(
-    () => ['All', ...Array.from(new Set(CONCEPT_QUESTIONS.map(q => q.topic))).sort()],
-    [],
+    () => ['All', ...Array.from(new Set(activeMcqBank.map(q => q.subtopic || q.topic))).sort()],
+    [activeMcqBank],
   )
 
   const filteredDsa = useMemo(() => {
@@ -182,42 +276,55 @@ export function PracticePage() {
 
   const filteredMcq = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return CONCEPT_QUESTIONS.filter(item => {
+    return activeMcqBank.filter(item => {
       if (diffFilter !== 'All' && item.difficulty !== diffFilter) return false
-      if (topicFilter !== 'All' && item.topic !== topicFilter) return false
+      const sub = item.subtopic || item.topic
+      if (topicFilter !== 'All' && sub !== topicFilter) return false
       const solved = progress.solvedMcq.includes(item.id)
       const saved = progress.bookmarks.includes(item.id)
       if (statusFilter === 'Solved' && !solved) return false
       if (statusFilter === 'Unsolved' && solved) return false
       if (statusFilter === 'Saved' && !saved) return false
-      if (q && !`${item.question} ${item.topic} ${item.difficulty}`.toLowerCase().includes(q)) return false
+      if (q && !`${item.question} ${sub} ${item.topic} ${item.difficulty}`.toLowerCase().includes(q)) return false
       return true
     })
-  }, [diffFilter, topicFilter, statusFilter, search, progress.solvedMcq, progress.bookmarks])
+  }, [activeMcqBank, diffFilter, topicFilter, statusFilter, search, progress.solvedMcq, progress.bookmarks])
+
+  const totalPackPages = Math.max(1, Math.ceil(filteredMcq.length / PACK_PAGE_SIZE))
+  const safePackPage = Math.min(packPage, totalPackPages)
+  const pagedMcq = useMemo(() => {
+    const start = (safePackPage - 1) * PACK_PAGE_SIZE
+    return filteredMcq.slice(start, start + PACK_PAGE_SIZE)
+  }, [filteredMcq, safePackPage])
+
+  useEffect(() => {
+    setPackPage(1)
+  }, [diffFilter, topicFilter, statusFilter, search, selectedPackSlug])
 
   const selectedDsa = useMemo(
     () => DSA_PROBLEMS.find(p => p.id === selectedDsaId) ?? filteredDsa[0] ?? DSA_PROBLEMS[0],
     [selectedDsaId, filteredDsa],
   )
   const selectedMcq = useMemo(
-    () => CONCEPT_QUESTIONS.find(q => q.id === selectedMcqId) ?? filteredMcq[0] ?? CONCEPT_QUESTIONS[0],
-    [selectedMcqId, filteredMcq],
+    () => activeMcqBank.find(q => q.id === selectedMcqId) ?? pagedMcq[0] ?? activeMcqBank[0],
+    [selectedMcqId, pagedMcq, activeMcqBank],
   )
 
-  const totalItems = DSA_PROBLEMS.length + CONCEPT_QUESTIONS.length
+  const totalItems = DSA_PROBLEMS.length + (manifest?.grandTotal ?? CONCEPT_QUESTIONS.length)
   const totalSolved = progress.solvedDsa.length + progress.solvedMcq.length
 
   const diffStats = useMemo(
     () =>
       DIFF_LIST.map(diff => {
         const dsaAll = DSA_PROBLEMS.filter(p => p.difficulty === diff)
-        const mcqAll = CONCEPT_QUESTIONS.filter(q => q.difficulty === diff)
-        const done =
-          dsaAll.filter(p => progress.solvedDsa.includes(p.id)).length +
-          mcqAll.filter(q => progress.solvedMcq.includes(q.id)).length
-        return { diff, done, total: dsaAll.length + mcqAll.length }
+        const mcqTotal = manifest
+          ? manifest.topics.reduce((acc, t) => acc + t.counts[diff], 0)
+          : CONCEPT_QUESTIONS.filter(q => q.difficulty === diff).length
+        const dsaDone = dsaAll.filter(p => progress.solvedDsa.includes(p.id)).length
+        const mcqDone = progress.solvedMcq.filter(id => id.includes(`-${diff[0].toLowerCase()}-`) || CONCEPT_QUESTIONS.some(q => q.id === id && q.difficulty === diff)).length
+        return { diff, done: dsaDone + mcqDone, total: dsaAll.length + mcqTotal }
       }),
-    [progress.solvedDsa, progress.solvedMcq],
+    [progress.solvedDsa, progress.solvedMcq, manifest],
   )
 
   const bumpStreak = (prev: PracticeProgress): { streak: number; lastSolvedDay: string } => {
@@ -556,7 +663,7 @@ export function PracticePage() {
                   cursor: 'pointer',
                 }}
               >
-                <Lightbulb size={14} /> Topic Practice ({CONCEPT_QUESTIONS.length})
+                <Lightbulb size={14} /> Topic Practice ({manifest ? `${manifest.grandTotal.toLocaleString()} Qs` : '3,570 Qs'})
               </button>
             </div>
 
@@ -943,71 +1050,182 @@ export function PracticePage() {
             </div>
           </div>
         ) : (
-          /* Topic Practice (MCQ Drill) */
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, alignItems: 'start' }}>
-            <div style={{ ...cardStyle, padding: 12, display: 'grid', gap: 8, maxHeight: 680, overflowY: 'auto' }}>
-              <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#94a8c4', padding: '2px 4px', display: 'flex', justifyContent: 'space-between' }}>
-                <span>CONCEPT DRILL</span>
-                <span>{filteredMcq.length} shown</span>
-              </div>
-              {filteredMcq.length === 0 ? (
-                <div style={{ padding: 24, textAlign: 'center', color: '#8da2be', fontSize: 13 }}>
-                  No questions match your current filters.
-                </div>
-              ) : (
-                filteredMcq.map(item => {
-                  const isSelected = item.id === selectedMcq.id
-                  const isSolved = progress.solvedMcq.includes(item.id)
-                  const isSaved = progress.bookmarks.includes(item.id)
-                  const c = diffColor(item.difficulty)
+          /* Topic Practice (Lazy-loaded 500+ Qs/topic packs with pagination) */
+          <div style={{ display: 'grid', gap: 14 }}>
+            {/* Topic Selector Cards */}
+            {manifest && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
+                {manifest.topics.map(t => {
+                  const isPicked = t.slug === selectedPackSlug
                   return (
                     <button
-                      key={item.id}
+                      key={t.slug}
                       type="button"
-                      onClick={() => setSelectedMcqId(item.id)}
+                      onClick={() => {
+                        setSelectedPackSlug(t.slug)
+                        setTopicFilter('All')
+                      }}
                       style={{
-                        width: '100%',
                         textAlign: 'left',
-                        padding: '11px 12px',
+                        padding: '12px 13px',
                         cursor: 'pointer',
-                        background: isSelected ? 'rgba(56,189,248,0.12)' : 'rgba(255,255,255,0.02)',
-                        border: `1px solid ${isSelected ? 'rgba(56,189,248,0.5)' : 'rgba(200,214,232,0.1)'}`,
+                        background: isPicked ? 'rgba(56,189,248,0.14)' : 'rgba(11,17,27,0.88)',
+                        border: `1px solid ${isPicked ? '#38bdf8' : 'rgba(200,214,232,0.14)'}`,
                         color: '#f4f7fb',
                         display: 'grid',
-                        gap: 6,
+                        gap: 5,
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                        <span style={{ fontSize: 13, fontWeight: 600, color: isSolved ? '#86efac' : '#f4f7fb', lineHeight: 1.35 }}>
-                          {isSolved ? '✓ ' : ''}
-                          {item.question}
-                        </span>
-                        {isSaved && <Bookmark size={13} fill="#fbbf24" color="#fbbf24" style={{ flexShrink: 0 }} />}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 13.5, fontWeight: 700 }}>{t.name}</span>
+                        <span style={{ fontFamily: 'monospace', fontSize: 10.5, color: '#7dd3fc' }}>{t.total} Qs</span>
                       </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontFamily: 'monospace', fontSize: 10.5 }}>
-                        <span style={{ padding: '2px 6px', color: c.text, background: c.bg, border: `1px solid ${c.border}` }}>
-                          {item.difficulty}
-                        </span>
-                        <span style={{ color: '#94a8c4' }}>{item.topic}</span>
-                        <span style={{ color: '#7dd3fc', marginLeft: 'auto' }}>+{item.xp} XP</span>
+                      <div style={{ fontSize: 11, color: '#8da2be', lineHeight: 1.35 }}>{t.description}</div>
+                      <div style={{ fontFamily: 'monospace', fontSize: 10, color: '#94a8c4' }}>
+                        B:{t.counts.Beginner} · I:{t.counts.Intermediate} · A:{t.counts.Advanced}
                       </div>
                     </button>
                   )
-                })
-              )}
-            </div>
+                })}
+              </div>
+            )}
 
-            <div style={{ ...cardStyle, padding: 20, display: 'grid', gap: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {(() => {
-                    const c = diffColor(selectedMcq.difficulty)
+            {(manifestErr || packErr) && (
+              <div style={{ padding: '9px 12px', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.35)', fontSize: 12.5, color: '#fde68a' }}>
+                {packErr || manifestErr}
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, alignItems: 'start' }}>
+              <div style={{ ...cardStyle, padding: 12, display: 'grid', gap: 8, maxHeight: 720, overflowY: 'auto' }}>
+                <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#94a8c4', padding: '2px 4px', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span>{selectedPackSlug.toUpperCase()} BANK</span>
+                  <span>{packLoading ? 'Loading…' : `${filteredMcq.length} matched`}</span>
+                </div>
+                {packLoading ? (
+                  <div style={{ padding: 28, textAlign: 'center', color: '#7dd3fc', fontFamily: 'monospace', fontSize: 12 }}>
+                    Loading {selectedPackSlug} question pack…
+                  </div>
+                ) : pagedMcq.length === 0 ? (
+                  <div style={{ padding: 24, textAlign: 'center', color: '#8da2be', fontSize: 13 }}>
+                    No questions match your current filters.
+                  </div>
+                ) : (
+                  pagedMcq.map(item => {
+                    const isSelected = item.id === selectedMcq.id
+                    const isSolved = progress.solvedMcq.includes(item.id)
+                    const isSaved = progress.bookmarks.includes(item.id)
+                    const c = diffColor(item.difficulty)
                     return (
-                      <span style={{ padding: '3px 8px', fontFamily: 'monospace', fontSize: 11, color: c.text, background: c.bg, border: `1px solid ${c.border}` }}>
-                        {selectedMcq.difficulty}
-                      </span>
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSelectedMcqId(item.id)}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '11px 12px',
+                          cursor: 'pointer',
+                          background: isSelected ? 'rgba(56,189,248,0.12)' : 'rgba(255,255,255,0.02)',
+                          border: `1px solid ${isSelected ? 'rgba(56,189,248,0.5)' : 'rgba(200,214,232,0.1)'}`,
+                          color: '#f4f7fb',
+                          display: 'grid',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                          <span style={{ fontSize: 13, fontWeight: 600, color: isSolved ? '#86efac' : '#f4f7fb', lineHeight: 1.35 }}>
+                            {isSolved ? '✓ ' : ''}
+                            {item.question}
+                          </span>
+                          {isSaved && <Bookmark size={13} fill="#fbbf24" color="#fbbf24" style={{ flexShrink: 0 }} />}
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontFamily: 'monospace', fontSize: 10.5 }}>
+                          <span style={{ padding: '2px 6px', color: c.text, background: c.bg, border: `1px solid ${c.border}` }}>
+                            {item.difficulty}
+                          </span>
+                          <span style={{ color: '#94a8c4' }}>{item.subtopic || item.topic}</span>
+                          <span style={{ color: '#7dd3fc', marginLeft: 'auto' }}>+{item.xp} XP</span>
+                        </div>
+                      </button>
                     )
-                  })()}
+                  })
+                )}
+
+                {/* Pagination Bar */}
+                {!packLoading && totalPackPages > 1 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(200,214,232,0.1)' }}>
+                    <button
+                      type="button"
+                      disabled={safePackPage <= 1}
+                      onClick={() => setPackPage(p => Math.max(1, p - 1))}
+                      style={{
+                        padding: '5px 10px',
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        background: 'rgba(255,255,255,0.04)',
+                        border: '1px solid rgba(200,214,232,0.2)',
+                        color: safePackPage <= 1 ? '#64748b' : '#e2e8f0',
+                        cursor: safePackPage <= 1 ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      Prev
+                    </button>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: 'monospace', fontSize: 11, color: '#94a8c4' }}>
+                      Page
+                      <input
+                        type="number"
+                        min={1}
+                        max={totalPackPages}
+                        value={safePackPage}
+                        onChange={e => {
+                          const v = Number(e.target.value)
+                          if (Number.isFinite(v)) setPackPage(Math.max(1, Math.min(totalPackPages, Math.round(v))))
+                        }}
+                        style={{
+                          width: 48,
+                          padding: '3px 5px',
+                          background: '#05080d',
+                          border: '1px solid rgba(200,214,232,0.22)',
+                          color: '#f4f7fb',
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          textAlign: 'center',
+                        }}
+                      />
+                      / {totalPackPages}
+                    </label>
+                    <button
+                      type="button"
+                      disabled={safePackPage >= totalPackPages}
+                      onClick={() => setPackPage(p => Math.min(totalPackPages, p + 1))}
+                      style={{
+                        padding: '5px 10px',
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        background: 'rgba(255,255,255,0.04)',
+                        border: '1px solid rgba(200,214,232,0.2)',
+                        color: safePackPage >= totalPackPages ? '#64748b' : '#e2e8f0',
+                        cursor: safePackPage >= totalPackPages ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      Next
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ ...cardStyle, padding: 20, display: 'grid', gap: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    {(() => {
+                      const c = diffColor(selectedMcq.difficulty)
+                      return (
+                        <span style={{ padding: '3px 8px', fontFamily: 'monospace', fontSize: 11, color: c.text, background: c.bg, border: `1px solid ${c.border}` }}>
+                          {selectedMcq.difficulty}
+                        </span>
+                      )
+                    })()}
                   <span style={{ padding: '3px 8px', fontFamily: 'monospace', fontSize: 11, color: '#cbd5e1', background: 'rgba(255,255,255,0.06)' }}>
                     {selectedMcq.topic}
                   </span>
@@ -1148,6 +1366,7 @@ export function PracticePage() {
                   <Sparkles size={14} /> Ask AI Doubt
                 </button>
               </div>
+            </div>
             </div>
           </div>
         )}
