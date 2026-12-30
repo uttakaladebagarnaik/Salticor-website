@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type UIEvent } from 'react'
 import {
   ChevronDown,
   ChevronRight,
   Download,
   ExternalLink,
   Eye,
-  FileCode2,
   FilePlus2,
   Folder,
   FolderOpen,
@@ -37,29 +36,62 @@ import {
   supportsDirectoryPicker,
 } from '../lib/ideWorkspace'
 import { runCompiledLanguage, runJavaScriptCode, runPythonCode } from '../lib/codeRunner'
+import { getFileBadge, highlightCode } from '../lib/syntaxHighlight'
 
 type MobilePane = 'files' | 'editor' | 'preview' | 'terminal'
+type CreateModalState = { kind: 'file' | 'folder'; parent: string; name: string; err: string } | null
+
+const PROJECTS_ROOT = `${IDE_HOME}/projects`
+
+function FileTypeDot({ path }: { path: string }) {
+  const b = getFileBadge(path)
+  return (
+    <span
+      className="ps-mono"
+      style={{
+        display: 'inline-grid',
+        placeItems: 'center',
+        minWidth: 18,
+        height: 16,
+        padding: '0 3px',
+        borderRadius: 3,
+        fontSize: 9.5,
+        fontWeight: 700,
+        color: b.color,
+        background: 'rgba(255,255,255,0.04)',
+        border: `1px solid ${b.color}40`,
+        flexShrink: 0,
+      }}
+    >
+      {b.label}
+    </span>
+  )
+}
 
 export function TerminalPage() {
   const [liteMode, setLiteMode] = useState(false)
   const [workspace, setWorkspace] = useState<TerminalState>(() => loadIdeWorkspace(createInitialTerminalState()))
-  const [openTabs, setOpenTabs] = useState<string[]>([`${IDE_HOME}/projects/hello-web/index.html`])
-  const [currentFile, setCurrentFile] = useState<string>(`${IDE_HOME}/projects/hello-web/index.html`)
+  const [openTabs, setOpenTabs] = useState<string[]>([`${PROJECTS_ROOT}/hello-web/index.html`])
+  const [currentFile, setCurrentFile] = useState<string>(`${PROJECTS_ROOT}/hello-web/index.html`)
   const [dirtyFiles, setDirtyFiles] = useState<Record<string, boolean>>({})
   const [saveNote, setSaveNote] = useState('')
   const [running, setRunning] = useState(false)
   const [showPreview, setShowPreview] = useState(true)
-  const [showTerminal, setShowTerminal] = useState(true)
+  const [termCollapsed, setTermCollapsed] = useState(false)
+  const [showLabFiles, setShowLabFiles] = useState(false)
   const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('desktop')
   const [previewRev, setPreviewRev] = useState(0)
   const [mobilePane, setMobilePane] = useState<MobilePane>('editor')
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({})
+  const [createModal, setCreateModal] = useState<CreateModalState>(null)
 
   const [dirHandle, setDirHandle] = useState<FileSystemDirectoryHandle | null>(null)
   const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null)
   const [extLogs, setExtLogs] = useState<TerminalLogEntry[]>([])
   const logSeqRef = useRef(10000)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const hlPreRef = useRef<HTMLPreElement | null>(null)
+  const linePreRef = useRef<HTMLPreElement | null>(null)
 
   const pushLog = (text: string, prompt?: string) => {
     setExtLogs(prev => [...prev, { id: logSeqRef.current++, prompt, text }])
@@ -72,34 +104,41 @@ export function TerminalPage() {
   const fileNode = workspace.fs[currentFile]
   const currentContent = fileNode && fileNode.type === 'file' ? fileNode.content : ''
   const lineCount = Math.max(1, currentContent.split('\n').length)
+  const highlightedHtml = useMemo(() => highlightCode(currentContent, currentFile), [currentContent, currentFile])
 
   const projectRoot = useMemo(() => {
     const parts = currentFile.split('/')
     const idx = parts.indexOf('projects')
     if (idx !== -1 && parts[idx + 1]) return parts.slice(0, idx + 2).join('/')
-    return `${IDE_HOME}/projects/hello-web`
+    return `${PROJECTS_ROOT}/hello-web`
   }, [currentFile])
 
-  const previewHtmlPath = `${projectRoot}/index.html`
   const previewDoc = useMemo(
-    () => buildBundledHtmlPreview(workspace.fs, previewHtmlPath),
-    [workspace.fs, previewHtmlPath, previewRev],
+    () => buildBundledHtmlPreview(workspace.fs, `${projectRoot}/index.html`),
+    [workspace.fs, projectRoot, previewRev],
   )
 
+  const availableFolders = useMemo(() => {
+    const root = showLabFiles ? IDE_HOME : PROJECTS_ROOT
+    return Object.keys(workspace.fs)
+      .filter(k => workspace.fs[k].type === 'dir' && (k === root || k.startsWith(`${root}/`)))
+      .sort()
+  }, [workspace.fs, showLabFiles])
+
   const treeEntries = useMemo(() => {
+    const root = showLabFiles ? IDE_HOME : PROJECTS_ROOT
     const all = Object.keys(workspace.fs)
-      .filter(k => k.startsWith(`${IDE_HOME}/`) && k !== IDE_HOME)
+      .filter(k => k.startsWith(`${root}/`))
       .sort()
     return all.filter(p => {
-      const parent = p.slice(0, p.lastIndexOf('/'))
-      let cur = parent
-      while (cur.length > IDE_HOME.length) {
+      let cur = p.slice(0, p.lastIndexOf('/'))
+      while (cur.length > root.length) {
         if (collapsedDirs[cur]) return false
         cur = cur.slice(0, cur.lastIndexOf('/'))
       }
       return true
     })
-  }, [workspace.fs, collapsedDirs])
+  }, [workspace.fs, collapsedDirs, showLabFiles])
 
   const openFile = (fullPath: string) => {
     const node = workspace.fs[fullPath]
@@ -112,9 +151,7 @@ export function TerminalPage() {
   const closeTab = (fullPath: string) => {
     setOpenTabs(prev => {
       const next = prev.filter(p => p !== fullPath)
-      if (currentFile === fullPath) {
-        setCurrentFile(next[next.length - 1] ?? '')
-      }
+      if (currentFile === fullPath) setCurrentFile(next[next.length - 1] ?? '')
       return next
     })
   }
@@ -132,8 +169,18 @@ export function TerminalPage() {
     const ok = saveIdeWorkspace(workspace)
     setDirtyFiles(prev => ({ ...prev, [currentFile]: false }))
     setPreviewRev(r => r + 1)
-    setSaveNote(ok ? 'Saved' : 'Local quota full')
+    setSaveNote(ok ? 'Saved' : 'Quota full')
     setTimeout(() => setSaveNote(''), 1500)
+  }
+
+  const handleEditorScroll = (e: UIEvent<HTMLTextAreaElement>) => {
+    if (hlPreRef.current) {
+      hlPreRef.current.scrollTop = e.currentTarget.scrollTop
+      hlPreRef.current.scrollLeft = e.currentTarget.scrollLeft
+    }
+    if (linePreRef.current) {
+      linePreRef.current.scrollTop = e.currentTarget.scrollTop
+    }
   }
 
   const handleEditorKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -153,28 +200,42 @@ export function TerminalPage() {
     }
   }
 
-  const handleCreateFile = () => {
-    const name = window.prompt('New file path relative to ~/projects (e.g. hello-web/about.html):', 'hello-web/notes.txt')
-    if (!name?.trim()) return
-    const clean = name.trim().replace(/^\/+/, '').replace(/\\/g, '/')
-    const full = `${IDE_HOME}/projects/${clean}`
-    const segs = full.split('/')
-    const fsCopy = { ...workspace.fs }
-    for (let i = 1; i < segs.length - 1; i++) {
-      const dir = segs.slice(0, i + 1).join('/')
-      if (!fsCopy[dir]) fsCopy[dir] = { type: 'dir', mode: 'drwxr-xr-x' }
-    }
-    if (!fsCopy[full]) fsCopy[full] = { type: 'file', mode: '-rw-r--r--', content: '' }
-    setWorkspace(prev => ({ ...prev, fs: fsCopy }))
-    openFile(full)
+  const openCreateModal = (kind: 'file' | 'folder', parentOverride?: string) => {
+    const fallbackParent =
+      currentFile && currentFile.startsWith(`${PROJECTS_ROOT}/`)
+        ? currentFile.slice(0, currentFile.lastIndexOf('/'))
+        : PROJECTS_ROOT
+    setCreateModal({ kind, parent: parentOverride ?? fallbackParent, name: '', err: '' })
   }
 
-  const handleCreateFolder = () => {
-    const name = window.prompt('New folder name inside ~/projects:', 'my-app')
-    if (!name?.trim()) return
-    const clean = name.trim().replace(/^\/+/, '').replace(/\\/g, '/')
-    const full = `${IDE_HOME}/projects/${clean}`
-    setWorkspace(prev => ({ ...prev, fs: { ...prev.fs, [full]: { type: 'dir', mode: 'drwxr-xr-x' } } }))
+  const submitCreateModal = (e: FormEvent) => {
+    e.preventDefault()
+    if (!createModal) return
+    const cleanName = createModal.name.trim().replace(/^\/+|\/+$/g, '').replace(/\\/g, '/')
+    if (!cleanName) {
+      setCreateModal({ ...createModal, err: 'Please enter a valid name.' })
+      return
+    }
+    const target = `${createModal.parent}/${cleanName}`
+    if (workspace.fs[target]) {
+      setCreateModal({ ...createModal, err: `"${cleanName}" already exists in this folder.` })
+      return
+    }
+    const fsCopy = { ...workspace.fs }
+    const segs = target.split('/')
+    for (let i = 1; i < segs.length - 1; i++) {
+      const dir = segs.slice(0, i + 1).join('/')
+      if (dir && !fsCopy[dir]) fsCopy[dir] = { type: 'dir', mode: 'drwxr-xr-x' }
+    }
+    fsCopy[target] =
+      createModal.kind === 'folder'
+        ? { type: 'dir', mode: 'drwxr-xr-x' }
+        : { type: 'file', mode: '-rw-r--r--', content: '' }
+
+    setWorkspace(prev => ({ ...prev, fs: fsCopy }))
+    setCollapsedDirs(prev => ({ ...prev, [createModal.parent]: false }))
+    if (createModal.kind === 'file') openFile(target)
+    setCreateModal(null)
   }
 
   const handleDeleteNode = (fullPath: string) => {
@@ -201,18 +262,18 @@ export function TerminalPage() {
       setWorkspace(prev => ({ ...prev, fs: res.fs }))
       pushLog(`Linked device folder "${res.folderName}" (${res.importedCount} files imported).`)
     } catch {
-      // User cancelled picker
+      // Cancelled
     }
   }
 
   const handleSaveToDeviceFolder = async () => {
     if (!dirHandle) {
       exportWorkspaceJson(workspace.fs)
-      pushLog('Exported workspace JSON (your browser does not have a linked device folder).')
+      pushLog('Exported workspace JSON (link a device folder on Chrome/Edge to write directly).')
       return
     }
     try {
-      const count = await saveProjectToDeviceFolder(dirHandle, workspace.fs, `${IDE_HOME}/projects/${linkedFolderName}`)
+      const count = await saveProjectToDeviceFolder(dirHandle, workspace.fs, `${PROJECTS_ROOT}/${linkedFolderName}`)
       pushLog(`Saved ${count} file(s) directly to device folder "${linkedFolderName}".`)
     } catch {
       pushLog('Could not write to device folder. Re-open folder to grant permission.')
@@ -222,7 +283,7 @@ export function TerminalPage() {
   const handleRunCurrent = async () => {
     if (!currentFile || running) return
     const ext = currentFile.split('.').pop()?.toLowerCase() ?? ''
-    setShowTerminal(true)
+    setTermCollapsed(false)
     if (ext === 'html' || ext === 'css') {
       setShowPreview(true)
       setPreviewRev(r => r + 1)
@@ -278,10 +339,10 @@ export function TerminalPage() {
       />
 
       {/* Top IDE Control Bar */}
-      <div className="ps-controlbar" style={{ justifyContent: 'space-between' }}>
+      <div className="ps-controlbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
           <span style={{ fontWeight: 600, color: '#f4f4f5' }}>SALTICOR Studio</span>
-          <span className="ps-badge">{linkedFolderName ? `Device Folder Linked: ${linkedFolderName}` : 'Browser Local Storage'}</span>
+          <span className="ps-badge">{linkedFolderName ? `Device Folder: ${linkedFolderName}` : 'Browser Local Storage'}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => void handleOpenDeviceFolder()}>
@@ -302,23 +363,17 @@ export function TerminalPage() {
       {/* Mobile Pane Switcher */}
       <div className="ps-mobile-pane-switch">
         {(['files', 'editor', 'preview', 'terminal'] as const).map(p => (
-          <button
-            key={p}
-            type="button"
-            className={`ps-mobile-pane-btn${mobilePane === p ? ' is-current' : ''}`}
-            onClick={() => setMobilePane(p)}
-          >
+          <button key={p} type="button" className={`ps-mobile-pane-btn${mobilePane === p ? ' is-current' : ''}`} onClick={() => setMobilePane(p)}>
             {p[0].toUpperCase() + p.slice(1)}
           </button>
         ))}
       </div>
 
-      {/* Main Studio Grid */}
       <div
         style={{
           flex: 1,
           display: 'grid',
-          gridTemplateColumns: showPreview ? '240px minmax(0, 1fr) 360px' : '240px minmax(0, 1fr)',
+          gridTemplateColumns: showPreview ? '248px minmax(0, 1fr) 360px' : '248px minmax(0, 1fr)',
           minHeight: 'calc(100vh - 104px)',
         }}
         className="ps-studio-grid"
@@ -330,73 +385,87 @@ export function TerminalPage() {
           }
         `}</style>
 
-        {/* Left File Explorer */}
+        {/* Left Clean File Explorer */}
         <aside
           className={mobilePane !== 'files' ? 'ps-hide-mob' : ''}
           style={{ background: '#0c0e12', borderRight: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', minHeight: 0 }}
         >
-          <div style={{ padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: '#a1a1aa', letterSpacing: '0.04em' }}>EXPLORER</span>
-            <div style={{ display: 'flex', gap: 4 }}>
-              <button type="button" className="ps-ghost-btn" style={{ height: 24, padding: '0 5px' }} onClick={handleCreateFile} title="New File">
+          <div style={{ padding: '10px 10px 10px 12px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: '#a1a1aa', letterSpacing: '0.06em' }}>PROJECTS</span>
+            <div style={{ display: 'flex', gap: 2 }}>
+              <button type="button" className="ps-ghost-btn" style={{ height: 24, padding: '0 5px' }} onClick={() => openCreateModal('file')} title="New File">
                 <FilePlus2 size={13} />
               </button>
-              <button type="button" className="ps-ghost-btn" style={{ height: 24, padding: '0 5px' }} onClick={handleCreateFolder} title="New Folder">
+              <button type="button" className="ps-ghost-btn" style={{ height: 24, padding: '0 5px' }} onClick={() => openCreateModal('folder')} title="New Folder">
                 <FolderPlus size={13} />
+              </button>
+              <button
+                type="button"
+                className="ps-ghost-btn"
+                style={{ height: 24, padding: '0 6px', fontSize: 10.5, color: showLabFiles ? '#38bdf8' : '#71717a' }}
+                onClick={() => setShowLabFiles(v => !v)}
+                title="Show/Hide CTF Lab Files"
+              >
+                {showLabFiles ? 'Hide Lab' : 'Lab Files'}
               </button>
             </div>
           </div>
+
           <div style={{ flex: 1, overflowY: 'auto', padding: '6px 0' }}>
             {treeEntries.map(fullPath => {
               const node = workspace.fs[fullPath]
-              const rel = fullPath.slice(IDE_HOME.length + 1)
+              const root = showLabFiles ? IDE_HOME : PROJECTS_ROOT
+              const rel = fullPath.slice(root.length + 1)
               const depth = rel.split('/').length - 1
               const name = fullPath.split('/').pop() || fullPath
               const isSelected = fullPath === currentFile
               return (
                 <div
                   key={fullPath}
+                  className="ps-tree-row"
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 5,
-                    padding: `5px 10px 5px ${10 + depth * 12}px`,
+                    gap: 6,
+                    padding: `5px 8px 5px ${10 + depth * 12}px`,
                     background: isSelected ? '#14171d' : 'transparent',
                     color: isSelected ? '#f4f4f5' : '#a1a1aa',
                     fontSize: 12.5,
                     cursor: 'pointer',
                   }}
                   onClick={() => {
-                    if (node.type === 'dir') {
-                      setCollapsedDirs(prev => ({ ...prev, [fullPath]: !prev[fullPath] }))
-                    } else {
-                      openFile(fullPath)
-                    }
+                    if (node.type === 'dir') setCollapsedDirs(prev => ({ ...prev, [fullPath]: !prev[fullPath] }))
+                    else openFile(fullPath)
                   }}
                 >
                   {node.type === 'dir' ? (
                     <>
                       {collapsedDirs[fullPath] ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                      <Folder size={13} color="#a1a1aa" />
+                      <Folder size={13} color="#38bdf8" />
                     </>
                   ) : (
-                    <FileCode2 size={13} color={isSelected ? '#e11d48' : '#71717a'} style={{ marginLeft: 14 }} />
+                    <FileTypeDot path={fullPath} />
                   )}
-                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-                  {fullPath.startsWith(`${IDE_HOME}/projects/`) && (
-                    <button
-                      type="button"
-                      className="ps-ghost-btn"
-                      style={{ height: 20, padding: '0 3px', color: '#71717a' }}
-                      onClick={e => {
-                        e.stopPropagation()
-                        handleDeleteNode(fullPath)
-                      }}
-                      title="Delete"
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  )}
+                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: node.type === 'dir' ? 600 : 400 }}>
+                    {name}
+                  </span>
+                  <div className="ps-tree-actions" style={{ display: 'flex', gap: 2, opacity: 0, transition: 'opacity 120ms ease' }}>
+                    {node.type === 'dir' && (
+                      <>
+                        <button type="button" className="ps-ghost-btn" style={{ height: 20, padding: '0 3px' }} title="New File here" onClick={e => { e.stopPropagation(); openCreateModal('file', fullPath) }}>
+                          <FilePlus2 size={11} />
+                        </button>
+                        <button type="button" className="ps-ghost-btn" style={{ height: 20, padding: '0 3px' }} title="New Folder here" onClick={e => { e.stopPropagation(); openCreateModal('folder', fullPath) }}>
+                          <FolderPlus size={11} />
+                        </button>
+                      </>
+                    )}
+                    {fullPath.startsWith(`${PROJECTS_ROOT}/`) && (
+                      <button type="button" className="ps-ghost-btn" style={{ height: 20, padding: '0 3px', color: '#fb7185' }} title="Delete" onClick={e => { e.stopPropagation(); handleDeleteNode(fullPath) }}>
+                        <Trash2 size={11} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               )
             })}
@@ -404,10 +473,7 @@ export function TerminalPage() {
         </aside>
 
         {/* Center Editor + Integrated Terminal */}
-        <section
-          className={mobilePane !== 'editor' && mobilePane !== 'terminal' ? 'ps-hide-mob' : ''}
-          style={{ display: 'flex', flexDirection: 'column', minWidth: 0, background: '#09090b' }}
-        >
+        <section className={mobilePane !== 'editor' && mobilePane !== 'terminal' ? 'ps-hide-mob' : ''} style={{ display: 'flex', flexDirection: 'column', minWidth: 0, background: '#09090b' }}>
           {/* Tabs + Toolbar */}
           <div className={mobilePane === 'terminal' ? 'ps-hide-mob' : ''} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.08)', background: '#0c0e12', overflowX: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'stretch' }}>
@@ -421,8 +487,8 @@ export function TerminalPage() {
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: 6,
-                      padding: '8px 12px',
+                      gap: 7,
+                      padding: '8px 11px',
                       cursor: 'pointer',
                       fontSize: 12.5,
                       color: sel ? '#f4f4f5' : '#71717a',
@@ -432,16 +498,9 @@ export function TerminalPage() {
                       whiteSpace: 'nowrap',
                     }}
                   >
+                    <FileTypeDot path={p} />
                     <span>{name}{dirtyFiles[p] ? ' •' : ''}</span>
-                    <button
-                      type="button"
-                      onClick={e => {
-                        e.stopPropagation()
-                        closeTab(p)
-                      }}
-                      style={{ background: 'none', border: 'none', color: '#71717a', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
-                      aria-label={`Close ${name}`}
-                    >
+                    <button type="button" onClick={e => { e.stopPropagation(); closeTab(p) }} style={{ background: 'none', border: 'none', color: '#71717a', cursor: 'pointer', padding: 0, display: 'inline-flex' }} aria-label={`Close ${name}`}>
                       <X size={12} />
                     </button>
                   </div>
@@ -449,7 +508,7 @@ export function TerminalPage() {
               })}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 8px', flexShrink: 0 }}>
-              {saveNote && <span style={{ fontSize: 11.5, color: '#6ee7b7' }}>{saveNote}</span>}
+              {saveNote && <span style={{ fontSize: 11.5, color: '#34d399' }}>{saveNote}</span>}
               <button type="button" className="ps-btn ps-btn-primary ps-btn-sm" disabled={running || !currentFile} onClick={() => void handleRunCurrent()}>
                 <Play size={12} /> {running ? 'Running…' : 'Run'}
               </button>
@@ -468,9 +527,10 @@ export function TerminalPage() {
             </div>
           </div>
 
-          {/* Line-Numbered Editor */}
+          {/* Synced Syntax-Highlighted Overlay Editor */}
           <div className={mobilePane === 'terminal' ? 'ps-hide-mob' : ''} style={{ flex: 1, display: 'flex', minHeight: 240, background: '#111318', overflow: 'hidden' }}>
             <pre
+              ref={linePreRef}
               aria-hidden="true"
               className="ps-mono"
               style={{
@@ -479,65 +539,63 @@ export function TerminalPage() {
                 background: '#0c0e12',
                 borderRight: '1px solid rgba(255,255,255,0.06)',
                 color: '#52525b',
-                fontSize: 12.5,
+                fontSize: 13,
                 lineHeight: 1.65,
                 textAlign: 'right',
                 userSelect: 'none',
                 overflow: 'hidden',
-                minWidth: 38,
+                minWidth: 40,
               }}
             >
               {Array.from({ length: lineCount }, (_, i) => i + 1).join('\n')}
             </pre>
-            <textarea
-              value={currentContent}
-              onChange={e => updateCurrentContent(e.target.value)}
-              onKeyDown={handleEditorKeyDown}
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              aria-label="Code editor"
-              className="ps-editor-textarea"
-              style={{ flex: 1, minHeight: 240, padding: '14px 16px' }}
-            />
-          </div>
 
-          {/* Integrated Terminal */}
-          {showTerminal && (
-            <div className={mobilePane === 'editor' ? 'ps-hide-mob' : ''} style={{ height: 270, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column' }}>
-              <CyberTerminal
-                liteMode={liteMode}
-                onToggleLiteMode={() => setLiteMode(v => !v)}
-                controlledState={workspace}
-                onStateChange={setWorkspace}
-                externalLogs={extLogs}
-                onClearExternalLogs={() => setExtLogs([])}
+            <div className="ps-hl-wrap">
+              <pre
+                ref={hlPreRef}
+                aria-hidden="true"
+                className="ps-hl-pre"
+                dangerouslySetInnerHTML={{ __html: `${highlightedHtml}\n` }}
+              />
+              <textarea
+                value={currentContent}
+                onChange={e => updateCurrentContent(e.target.value)}
+                onScroll={handleEditorScroll}
+                onKeyDown={handleEditorKeyDown}
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-label="Code editor"
+                className="ps-hl-textarea"
               />
             </div>
-          )}
+          </div>
+
+          {/* Integrated Colored Terminal */}
+          <div className={mobilePane === 'editor' ? 'ps-hide-mob' : ''} style={{ height: termCollapsed ? 38 : 270, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', transition: 'height 160ms ease' }}>
+            <CyberTerminal
+              liteMode={liteMode}
+              onToggleLiteMode={() => setLiteMode(v => !v)}
+              controlledState={workspace}
+              onStateChange={setWorkspace}
+              externalLogs={extLogs}
+              onClearExternalLogs={() => setExtLogs([])}
+              collapsed={termCollapsed}
+              onToggleCollapse={() => setTermCollapsed(v => !v)}
+            />
+          </div>
         </section>
 
         {/* Right Live Preview Pane */}
         {showPreview && (
-          <aside
-            className={mobilePane !== 'preview' ? 'ps-hide-mob' : ''}
-            style={{ background: '#0e1014', borderLeft: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', minHeight: 360 }}
-          >
+          <aside className={mobilePane !== 'preview' ? 'ps-hide-mob' : ''} style={{ background: '#0e1014', borderLeft: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', minHeight: 360 }}>
             <div style={{ padding: '7px 10px', background: '#0c0e12', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
               <span className="ps-mono" style={{ fontSize: 11.5, color: '#a1a1aa' }}>Preview</span>
               <div style={{ display: 'flex', gap: 4 }}>
-                <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={() => setPreviewRev(r => r + 1)} title="Refresh preview">
-                  <RefreshCw size={12} />
-                </button>
-                <button type="button" className="ps-ghost-btn" style={{ height: 26, color: previewMode === 'desktop' ? '#f4f4f5' : '#71717a' }} onClick={() => setPreviewMode('desktop')} title="Desktop width">
-                  <Monitor size={12} />
-                </button>
-                <button type="button" className="ps-ghost-btn" style={{ height: 26, color: previewMode === 'mobile' ? '#f4f4f5' : '#71717a' }} onClick={() => setPreviewMode('mobile')} title="Mobile width">
-                  <Smartphone size={12} />
-                </button>
-                <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={openPreviewNewTab} title="Open in new tab">
-                  <ExternalLink size={12} />
-                </button>
+                <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={() => setPreviewRev(r => r + 1)} title="Refresh preview"><RefreshCw size={12} /></button>
+                <button type="button" className="ps-ghost-btn" style={{ height: 26, color: previewMode === 'desktop' ? '#f4f4f5' : '#71717a' }} onClick={() => setPreviewMode('desktop')} title="Desktop width"><Monitor size={12} /></button>
+                <button type="button" className="ps-ghost-btn" style={{ height: 26, color: previewMode === 'mobile' ? '#f4f4f5' : '#71717a' }} onClick={() => setPreviewMode('mobile')} title="Mobile width"><Smartphone size={12} /></button>
+                <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={openPreviewNewTab} title="Open in new tab"><ExternalLink size={12} /></button>
               </div>
             </div>
             <div style={{ flex: 1, display: 'grid', placeItems: 'center', background: '#09090b', padding: previewMode === 'mobile' ? 12 : 0 }}>
@@ -546,20 +604,76 @@ export function TerminalPage() {
                 title="SALTICOR Studio Live Preview"
                 sandbox="allow-scripts"
                 srcDoc={previewDoc}
-                style={{
-                  width: previewMode === 'mobile' ? 360 : '100%',
-                  maxWidth: '100%',
-                  height: '100%',
-                  minHeight: 360,
-                  border: previewMode === 'mobile' ? '1px solid rgba(255,255,255,0.12)' : 'none',
-                  borderRadius: previewMode === 'mobile' ? 12 : 0,
-                  background: '#ffffff',
-                }}
+                style={{ width: previewMode === 'mobile' ? 360 : '100%', maxWidth: '100%', height: '100%', minHeight: 360, border: previewMode === 'mobile' ? '1px solid rgba(255,255,255,0.12)' : 'none', borderRadius: previewMode === 'mobile' ? 12 : 0, background: '#ffffff' }}
               />
             </div>
           </aside>
         )}
       </div>
+
+      {/* Inline New File / Folder Modal with Location Picker */}
+      {createModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Create new ${createModal.kind}`}
+          onClick={() => setCreateModal(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 95, display: 'grid', placeItems: 'center', padding: 16 }}
+        >
+          <form
+            onSubmit={submitCreateModal}
+            onClick={e => e.stopPropagation()}
+            className="ps-card"
+            style={{ width: 'min(100%, 400px)', padding: 18, display: 'grid', gap: 12 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 14, fontWeight: 600, color: '#f4f4f5' }}>
+                New {createModal.kind === 'folder' ? 'Folder' : 'File'}
+              </span>
+              <button type="button" className="ps-ghost-btn" style={{ height: 24, padding: '0 4px' }} onClick={() => setCreateModal(null)}>
+                <X size={15} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gap: 5 }}>
+              <label style={{ fontSize: 12, color: '#a1a1aa' }}>Location</label>
+              <select
+                className="ps-select"
+                value={createModal.parent}
+                onChange={e => setCreateModal({ ...createModal, parent: e.target.value, err: '' })}
+              >
+                {availableFolders.map(folder => (
+                  <option key={folder} value={folder}>
+                    {folder.replace(IDE_HOME, '~')}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ display: 'grid', gap: 5 }}>
+              <label style={{ fontSize: 12, color: '#a1a1aa' }}>Name</label>
+              <input
+                type="text"
+                autoFocus
+                className="ps-input ps-mono"
+                value={createModal.name}
+                onChange={e => setCreateModal({ ...createModal, name: e.target.value, err: '' })}
+                placeholder={createModal.kind === 'folder' ? 'my-project' : 'app.js'}
+                style={{ padding: '0 10px' }}
+              />
+            </div>
+
+            {createModal.err && (
+              <div style={{ fontSize: 12, color: '#fb7185' }}>{createModal.err}</div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => setCreateModal(null)}>Cancel</button>
+              <button type="submit" className="ps-btn ps-btn-primary ps-btn-sm">Create</button>
+            </div>
+          </form>
+        </div>
+      )}
     </Practice3DShell>
   )
 }

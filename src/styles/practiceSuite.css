@@ -658,3 +658,62 @@
   background: rgba(225, 29, 72, 0.12);
   color: #fff1f2;
 }
+
+/* ---------- Syntax Highlight Overlay Editor (One Dark / Tokyo Night inspired) ---------- */
+.ps-hl-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 240px;
+  background: #111318;
+  overflow: hidden;
+}
+.ps-hl-pre,
+.ps-hl-textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  box-sizing: border-box;
+  border: none;
+  outline: none;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.65;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+}
+.ps-hl-pre {
+  pointer-events: none;
+  color: #e4e4e7;
+}
+.ps-hl-textarea {
+  background: transparent;
+  color: transparent;
+  caret-color: #f4f4f5;
+  resize: none;
+  -webkit-text-fill-color: transparent;
+}
+.ps-hl-textarea::selection {
+  background: rgba(56, 189, 248, 0.28);
+}
+
+.tok-cmt { color: #6b7280; font-style: italic; }
+.tok-tag { color: #7dd3fc; }
+.tok-attr { color: #fbbf24; }
+.tok-str { color: #6ee7b7; }
+.tok-prop { color: #67e8f9; }
+.tok-sel { color: #fbbf24; }
+.tok-color { color: #f472b6; }
+.tok-num { color: #fdba74; }
+.tok-kw { color: #c084fc; font-weight: 500; }
+.tok-fn { color: #60a5fa; }
+.tok-type { color: #22d3ee; }
+.tok-dec { color: #fde047; }
+
+.ps-tree-row:hover .ps-tree-actions {
+  opacity: 1 !important;
+}
