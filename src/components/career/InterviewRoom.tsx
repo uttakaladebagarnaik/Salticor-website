@@ -47,18 +47,25 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecInstance) | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
 }
 
+const REPEAT_INTENT_RE = /\b(repeat|say that again|pardon|come again|didn't hear|did not hear|could not hear|samajh nahi aaya|dobara bolo|once more|again please)\b/i
+
+function isLegacyRoboticVoice(v: SpeechSynthesisVoice): boolean {
+  return /\b(microsoft zira|microsoft david|microsoft mark|desktop)\b/i.test(v.name)
+}
+
 function scoreVoice(v: SpeechSynthesisVoice): number {
   const name = v.name.toLowerCase()
   const lang = v.lang.toLowerCase()
   let score = 0
+  if (isLegacyRoboticVoice(v)) score -= 80
+  if (name.includes('online (natural)') || name.includes('neural') || name.includes('natural')) score += 90
   if (lang.startsWith('en-in')) score += 45
   else if (lang.startsWith('en')) score += 20
-  if (name.includes('neerja') || name.includes('swara')) score += 40
-  if (name.includes('natural') || name.includes('neural')) score += 35
-  if (name.includes('google') && (lang.startsWith('en-in') || name.includes('hindi') || name.includes('india'))) score += 35
-  if (name.includes('samantha') || name.includes('aria') || name.includes('jenny') || name.includes('zira') || name.includes('heera') || name.includes('priya') || name.includes('aditi')) score += 25
-  if (name.includes('female')) score += 15
-  if (name.includes('google')) score += 10
+  if (name.includes('neerja') || name.includes('swara')) score += 55
+  if (name.includes('aria') || name.includes('jenny')) score += 42
+  if (name.includes('google') && (name.includes('हिन्दी') || name.includes('hindi') || name.includes('uk english female') || name.includes('us english'))) score += 58
+  else if (name.includes('google')) score += 38
+  if (name.includes('samantha') || name.includes('heera') || name.includes('priya') || name.includes('aditi') || name.includes('female')) score += 24
   return score
 }
 
@@ -137,12 +144,14 @@ export function InterviewRoom({
   const [scorecard, setScorecard] = useState('')
   const [fallbackStatus, setFallbackStatus] = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [autoSend, setAutoSend] = useState(true)
   const [callSeconds, setCallSeconds] = useState(0)
   const [micLevels, setMicLevels] = useState<number[]>([3, 3, 3, 3, 3])
 
   // Voices
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const [selectedVoiceUri, setSelectedVoiceUri] = useState('')
+  const userPickedVoiceRef = useRef(false)
 
   // Camera
   const [camOn, setCamOn] = useState(false)
@@ -156,6 +165,11 @@ export function InterviewRoom({
   const audioCtxRef = useRef<AudioContext | null>(null)
   const rafRef = useRef<number | null>(null)
   const wantMicRef = useRef(false)
+  const userMicIntentRef = useRef(false)
+  const autoSendTimerRef = useRef<number | null>(null)
+  const answerDraftRef = useRef('')
+  const interimDraftRef = useRef('')
+  const speechSeqRef = useRef(0)
   const reviewTimerRef = useRef<number | null>(null)
   const chatEndRef = useRef<HTMLDivElement | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -197,24 +211,34 @@ export function InterviewRoom({
     return () => window.clearInterval(id)
   }, [step])
 
-  // Load & sort natural voices
+  // Load & sort natural voices (wait for onvoiceschanged and avoid locking Zira prematurely)
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
     const load = () => {
       const all = window.speechSynthesis.getVoices()
+      if (!all.length) return
       const en = all
         .filter(v => /^en/i.test(v.lang) || /india|hindi/i.test(v.name))
         .sort((a, b) => scoreVoice(b) - scoreVoice(a))
       const list = en.length ? en : all
       setVoices(list)
-      if (!selectedVoiceUri && list[0]) setSelectedVoiceUri(list[0].voiceURI)
+      if (!userPickedVoiceRef.current && list[0]) {
+        setSelectedVoiceUri(prev => {
+          if (!prev) return list[0].voiceURI
+          const prevObj = list.find(v => v.voiceURI === prev)
+          if (!prevObj || (isLegacyRoboticVoice(prevObj) && !isLegacyRoboticVoice(list[0]))) {
+            return list[0].voiceURI
+          }
+          return prev
+        })
+      }
     }
     load()
     window.speechSynthesis.onvoiceschanged = load
     return () => {
       window.speechSynthesis.onvoiceschanged = null
     }
-  }, [selectedVoiceUri])
+  }, [])
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -298,24 +322,45 @@ export function InterviewRoom({
     }
   }
 
-  const stopMic = () => {
+  const clearAutoSendTimer = () => {
+    if (autoSendTimerRef.current) {
+      window.clearTimeout(autoSendTimerRef.current)
+      autoSendTimerRef.current = null
+    }
+  }
+
+  const pauseRecOnly = () => {
     wantMicRef.current = false
     setIsListening(false)
     setInterimText('')
+    interimDraftRef.current = ''
     try {
       recRef.current?.stop()
     } catch {
       // ignore
     }
-    stopMicAnalyser()
   }
+
+  const stopMic = (clearIntent = true) => {
+    clearAutoSendTimer()
+    if (clearIntent) userMicIntentRef.current = false
+    pauseRecOnly()
+    if (clearIntent) stopMicAnalyser()
+  }
+
+  useEffect(() => {
+    answerDraftRef.current = answerInput
+  }, [answerInput])
 
   useEffect(() => {
     return () => {
       wantMicRef.current = false
+      userMicIntentRef.current = false
+      clearAutoSendTimer()
       stopCamera()
       stopMicAnalyser()
       try {
+        speechSeqRef.current += 1
         window.speechSynthesis?.cancel()
         recRef.current?.stop()
       } catch {
@@ -335,20 +380,56 @@ export function InterviewRoom({
     if (speakerMuted || typeof window === 'undefined' || !('speechSynthesis' in window)) return
     const clean = cleanSpeechText(raw)
     if (!clean) return
+    // Pause recognition while Ananya speaks to prevent echo/feedback
+    pauseRecOnly()
+    const seq = ++speechSeqRef.current
     try {
       window.speechSynthesis.cancel()
-      const utter = new SpeechSynthesisUtterance(clean)
+      const parts = clean.match(/[^.!?]+[.!?]*/g)?.map(s => s.trim()).filter(Boolean) ?? [clean]
       const chosen = voices.find(v => v.voiceURI === selectedVoiceUri) ?? voices[0]
-      if (chosen) utter.voice = chosen
-      utter.rate = 0.94
-      utter.pitch = 1.04
-      utter.onstart = () => setIsSpeaking(true)
-      utter.onend = () => setIsSpeaking(false)
-      utter.onerror = () => setIsSpeaking(false)
-      window.speechSynthesis.speak(utter)
+
+      const speakPart = (idx: number) => {
+        if (seq !== speechSeqRef.current) return
+        if (idx >= parts.length) {
+          setIsSpeaking(false)
+          // Auto-resume listening if the user left Mic ON
+          if (userMicIntentRef.current && audioStreamRef.current && getSpeechRecognitionCtor()) {
+            wantMicRef.current = true
+            startRecInstance()
+          }
+          return
+        }
+        const utter = new SpeechSynthesisUtterance(parts[idx])
+        if (chosen) utter.voice = chosen
+        utter.rate = 0.96
+        utter.pitch = 1.02
+        utter.onstart = () => setIsSpeaking(true)
+        utter.onend = () => {
+          if (seq !== speechSeqRef.current) return
+          if (idx + 1 < parts.length) {
+            window.setTimeout(() => speakPart(idx + 1), 170)
+          } else {
+            speakPart(idx + 1)
+          }
+        }
+        utter.onerror = () => setIsSpeaking(false)
+        window.speechSynthesis.speak(utter)
+      }
+      speakPart(0)
     } catch {
       setIsSpeaking(false)
     }
+  }
+
+  const scheduleAutoSend = () => {
+    if (!autoSend) return
+    clearAutoSendTimer()
+    autoSendTimerRef.current = window.setTimeout(() => {
+      const combined = `${answerDraftRef.current} ${interimDraftRef.current}`.trim()
+      if (combined && wantMicRef.current) {
+        void sendTurn(combined)
+      }
+    }, 2200)
   }
 
   const startRecInstance = () => {
@@ -367,18 +448,28 @@ export function InterviewRoom({
           if (e.results[i].isFinal) finals += txt + ' '
           else interims += txt + ' '
         }
-        if (finals.trim()) setAnswerInput(prev => `${prev} ${finals.trim()}`.trim())
-        setInterimText(interims.trim())
+        if (finals.trim()) {
+          setAnswerInput(prev => {
+            const next = `${prev} ${finals.trim()}`.trim()
+            answerDraftRef.current = next
+            return next
+          })
+        }
+        const cleanInterim = interims.trim()
+        interimDraftRef.current = cleanInterim
+        setInterimText(cleanInterim)
+        if (finals.trim() || cleanInterim) scheduleAutoSend()
       }
       rec.onerror = err => {
         if (err?.error === 'not-allowed' || err?.error === 'service-not-allowed') {
           setMicBlocked(true)
           setShowMicHelp(true)
-          stopMic()
+          stopMic(true)
         }
       }
       rec.onend = () => {
         setInterimText('')
+        interimDraftRef.current = ''
         if (wantMicRef.current) {
           window.setTimeout(() => {
             if (wantMicRef.current) startRecInstance()
@@ -396,13 +487,14 @@ export function InterviewRoom({
   }
 
   const enableMicWithPermission = async () => {
-    if (isListening || wantMicRef.current) {
-      stopMic()
+    if (isListening || wantMicRef.current || userMicIntentRef.current) {
+      stopMic(true)
       return
     }
     setMicBlocked(false)
     setShowMicHelp(false)
     try {
+      speechSeqRef.current += 1
       window.speechSynthesis?.cancel()
       setIsSpeaking(false)
     } catch {
@@ -439,6 +531,7 @@ export function InterviewRoom({
     }
 
     // Step 2: Start SpeechRecognition only after permission is granted
+    userMicIntentRef.current = true
     if (!getSpeechRecognitionCtor()) {
       setShowMicHelp(false)
       return
@@ -485,13 +578,33 @@ export function InterviewRoom({
 
   const sendTurn = async (msg: string, action?: 'end_call') => {
     if (busy || !learnerId) return
-    stopMic()
-    setBusy(true)
+    clearAutoSendTimer()
     const isStart = msg === 'Start the interview with Question 1.'
+    // Keep user's mic intent alive across turns unless ending call
+    stopMic(action === 'end_call')
+
+    // Fast-path Repeat intent without advancing the interview turn counter
+    if (!isStart && action !== 'end_call' && lastAiText && REPEAT_INTENT_RE.test(msg)) {
+      const repeatReply = `Sure, no problem! Let me repeat that for you. ${lastAiText}`
+      setAnswerInput('')
+      answerDraftRef.current = ''
+      interimDraftRef.current = ''
+      setTurns(prev => [
+        ...prev,
+        { role: 'user', content: msg },
+        { role: 'assistant', content: repeatReply },
+      ])
+      speakText(repeatReply)
+      return
+    }
+
+    setBusy(true)
     const nextTurns = isStart || action === 'end_call' ? turns : [...turns, { role: 'user' as const, content: msg }]
     if (!isStart && action !== 'end_call') {
       setTurns(nextTurns)
       setAnswerInput('')
+      answerDraftRef.current = ''
+      interimDraftRef.current = ''
     }
     try {
       const apiBase = getApiBase().replace(/\/+$/, '')
@@ -786,7 +899,10 @@ export function InterviewRoom({
             <select
               aria-label="Select HR Voice"
               value={selectedVoiceUri}
-              onChange={e => setSelectedVoiceUri(e.target.value)}
+              onChange={e => {
+                userPickedVoiceRef.current = true
+                setSelectedVoiceUri(e.target.value)
+              }}
               style={{
                 maxWidth: 170,
                 padding: '5px 9px',
@@ -941,6 +1057,14 @@ export function InterviewRoom({
           <button type="button" className={`ch-dock-btn${isListening ? ' is-on' : ''}`} onClick={() => void enableMicWithPermission()} title="Toggle Microphone">
             {isListening ? <Mic size={15} /> : <MicOff size={15} />}
             {isListening ? 'Mic On' : 'Mic'}
+          </button>
+          <button
+            type="button"
+            className={`ch-dock-btn${autoSend ? ' is-on' : ''}`}
+            onClick={() => setAutoSend(v => !v)}
+            title="Automatically send your answer after 2.2s pause while Mic is On"
+          >
+            Auto-Send {autoSend ? 'ON' : 'OFF'}
           </button>
           <button type="button" className={`ch-dock-btn${camOn ? ' is-on' : ''}`} onClick={() => (camOn ? stopCamera() : void startCamera())} title="Toggle Camera">
             {camOn ? <Camera size={15} /> : <CameraOff size={15} />}

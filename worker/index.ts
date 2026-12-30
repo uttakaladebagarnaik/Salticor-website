@@ -299,10 +299,38 @@ function detectsCvReference(reply: string, cvText: string): boolean {
   return kws.some(k => hay.includes(k))
 }
 
-function buildSmartHrFallback(role: string, diff: string, cvText: string, turnIndex: number, isEndCall: boolean): { reply: string; referencesCv: boolean } {
+const REPEAT_INTENT_RE = /\b(repeat|say that again|pardon|come again|didn't hear|did not hear|could not hear|samajh nahi aaya|dobara bolo|once more|again please)\b/i
+const CLARIFY_INTENT_RE = /\b(rephrase|explain|in simple|simpler|simple words|what do you mean|clarify|meaning of)\b/i
+
+function findLastAssistantQuestion(history: Array<{ role?: string; content?: string }>): string {
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i]?.role === 'assistant' && history[i]?.content?.trim()) {
+      return String(history[i].content).trim()
+    }
+  }
+  return ''
+}
+
+function buildSmartHrFallback(role: string, diff: string, cvText: string, turnIndex: number, isEndCall: boolean, candidateMsg = '', lastAiQ = ''): { reply: string; referencesCv: boolean; isRepeat?: boolean } {
   const cvSnippet = cvText.trim().slice(0, 140).replace(/\s+/g, ' ')
   const kws = extractCvKeywords(cvText)
   const topSkill = kws[0] ?? (role.toLowerCase().includes('python') ? 'Python' : role.toLowerCase().includes('cyber') ? 'networking security' : 'your core stack')
+
+  if (!isEndCall && lastAiQ && REPEAT_INTENT_RE.test(candidateMsg)) {
+    return {
+      reply: `Sure, no problem! Let me repeat that for you. ${lastAiQ}`,
+      referencesCv: false,
+      isRepeat: true,
+    }
+  }
+
+  if (!isEndCall && lastAiQ && CLARIFY_INTENT_RE.test(candidateMsg)) {
+    return {
+      reply: `Of course! Let me put that more simply: just share in your own words how you worked with ${topSkill} or solved a real problem in a project. Take your time.`,
+      referencesCv: false,
+      isRepeat: true,
+    }
+  }
 
   if (isEndCall) {
     return {
@@ -2945,9 +2973,24 @@ Instructions:
         .map(m => `${m.role === 'assistant' ? 'Interviewer' : 'Candidate'}: ${String(m.content ?? '').slice(0, 650)}`)
         .join('\n')
 
+      const lastAiQ = findLastAssistantQuestion(historyArr)
+      if (!isEndCall && lastAiQ && REPEAT_INTENT_RE.test(message)) {
+        return json(
+          {
+            ok: true,
+            fallback: false,
+            is_repeat: true,
+            references_cv: false,
+            reply: `Sure, no problem! Let me repeat that for you. ${lastAiQ}`,
+          },
+          200,
+          origin,
+        )
+      }
+
       if (!env.GEMINI_API_KEY?.trim()) {
         console.error('[pro/mock-interview] Missing GEMINI_API_KEY; serving smart HR fallback')
-        const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall)
+        const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall, message, lastAiQ)
         return json(
           {
             ok: true,
@@ -2955,6 +2998,7 @@ Instructions:
             model: 'smart-fallback',
             ai_status: 'Key missing',
             references_cv: fb.referencesCv,
+            is_repeat: Boolean(fb.isRepeat),
             reply: fb.reply,
           },
           200,
@@ -2984,7 +3028,7 @@ Instructions:
 
       let lastStatus = 0
       const attemptReasons: string[] = []
-      const tryInterviewModel = async (model: string): Promise<string | null> => {
+      const tryInterviewModel = async (model: string, retryOn503 = true): Promise<string | null> => {
         const ctrl = new AbortController()
         const timer = setTimeout(() => ctrl.abort(), 12000)
         try {
@@ -3004,6 +3048,12 @@ Instructions:
           } else {
             lastStatus = aiRes.status
             const errTxt = (await aiRes.text().catch(() => '')).slice(0, 220)
+            if (aiRes.status === 503 && retryOn503) {
+              console.error(`[pro/mock-interview] ${model} 503 overload — retrying once after 600ms`)
+              clearTimeout(timer)
+              await new Promise(r => setTimeout(r, 600))
+              return tryInterviewModel(model, false)
+            }
             attemptReasons.push(`${model}:${aiRes.status}`)
             console.error(`[pro/mock-interview] ${model} failed (${aiRes.status}): ${errTxt}`)
           }
@@ -3057,7 +3107,7 @@ Instructions:
         }
       }
 
-      const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall)
+      const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall, message, lastAiQ)
       const has = (code: string) => attemptReasons.some(r => r.endsWith(`:${code}`))
       const safeStatus = has('429')
         ? 'Rate limited'
@@ -3077,6 +3127,7 @@ Instructions:
           model: 'smart-fallback',
           ai_status: safeStatus,
           references_cv: fb.referencesCv,
+          is_repeat: Boolean(fb.isRepeat),
           reply: fb.reply,
         },
         200,
