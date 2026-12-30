@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Award, Ban, CreditCard, GraduationCap, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Award, Ban, Clock, CreditCard, ExternalLink, GraduationCap, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { supabase } from '../supabase'
 
 type VerifiedLearner = {
@@ -19,6 +19,76 @@ type VerifiedLearner = {
   subtrack?: string | null
   level?: string | null
   score_percentage?: number | null
+  focus_verified?: boolean | null
+  duration_seconds?: number | null
+  xp_points?: number | null
+}
+
+function formatDuration(sec?: number | null): string {
+  if (!sec || sec <= 0) return ''
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`
+}
+
+const SKILL_AXES = ['Python', 'Java', 'C/C++', 'Web', 'SQL', 'Linux/Net'] as const
+
+function CyberSkillWeb({ subtrack, course, score }: { subtrack?: string | null; course: string; score?: number | null }) {
+  const pct = Math.max(0, Math.min(100, Number(score ?? 70)))
+  const hay = `${subtrack ?? ''} ${course}`.toLowerCase()
+  const activeAxis = /python|ai|ml/.test(hay)
+    ? 0
+    : /java(?!script)/.test(hay)
+    ? 1
+    : /\bc\b|c\+\+/.test(hay)
+    ? 2
+    : /html|css|js|javascript|typescript|react|node|web/.test(hay)
+    ? 3
+    : /sql|data|analytic/.test(hay)
+    ? 4
+    : 5
+  const values = SKILL_AXES.map((_, i) => (i === activeAxis ? pct : Math.round(pct * 0.35)))
+  const cx = 130, cy = 115, r = 74
+  const pt = (i: number, frac: number) => {
+    const ang = -Math.PI / 2 + (Math.PI * 2 * i) / SKILL_AXES.length
+    return [cx + Math.cos(ang) * r * frac, cy + Math.sin(ang) * r * frac] as const
+  }
+  const poly = values.map((v, i) => pt(i, v / 100).join(',')).join(' ')
+  return (
+    <div style={{ display: 'grid', justifyItems: 'center', padding: 12, background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(200,214,232,0.14)' }}>
+      <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#94a8c4', letterSpacing: 1, marginBottom: 4 }}>
+        SKILL WEB PASSPORT
+      </div>
+      <svg viewBox="0 0 260 230" width="240" height="212" role="img" aria-label="Learner skill web radar chart">
+        {[0.33, 0.66, 1].map(f => (
+          <polygon
+            key={f}
+            points={SKILL_AXES.map((_, i) => pt(i, f).join(',')).join(' ')}
+            fill="none"
+            stroke="rgba(200,214,232,0.18)"
+            strokeWidth="1"
+          />
+        ))}
+        {SKILL_AXES.map((_, i) => {
+          const [x, y] = pt(i, 1)
+          return <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke="rgba(200,214,232,0.18)" strokeWidth="1" />
+        })}
+        <polygon points={poly} fill="rgba(255,46,68,0.22)" stroke="#ff2e44" strokeWidth="2" />
+        {SKILL_AXES.map((label, i) => {
+          const [dx, dy] = pt(i, values[i] / 100)
+          const [lx, ly] = pt(i, 1.24)
+          return (
+            <g key={label}>
+              <circle cx={dx} cy={dy} r="3.2" fill="#eef3fa" />
+              <text x={lx} y={ly} fill={i === activeAxis ? '#ffffff' : '#8fa6c4'} fontSize="10" fontFamily="monospace" fontWeight={i === activeAxis ? '700' : '500'} textAnchor="middle" dominantBaseline="middle">
+                {label}
+              </text>
+            </g>
+          )
+        })}
+      </svg>
+    </div>
+  )
 }
 
 export function VerifyLearnerPage() {
@@ -318,6 +388,48 @@ export function VerifyLearnerPage() {
                   REVOKED ON: {new Date(record.revoked_at).toLocaleDateString()}
                 </div>
               )}
+            </div>
+          )}
+
+          {record && !isRevoked && (record.focus_verified || record.duration_seconds || record.xp_points) && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+              {record.focus_verified && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', border: '1.5px solid #ff2e44', background: 'rgba(255,46,68,0.12)', fontFamily: 'monospace', fontSize: 12, fontWeight: 800, color: '#fff', letterSpacing: 1 }}>
+                  <ShieldCheck size={14} color="#ff5d73" /> FOCUS-VERIFIED
+                </span>
+              )}
+              {record.duration_seconds ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', border: '1px solid rgba(200,214,232,0.2)', fontFamily: 'monospace', fontSize: 12, color: '#c8d6e8' }}>
+                  <Clock size={13} /> {formatDuration(record.duration_seconds)}
+                </span>
+              ) : null}
+              {record.xp_points ? (
+                <span style={{ padding: '5px 10px', border: '1px solid rgba(200,214,232,0.2)', fontFamily: 'monospace', fontSize: 12, fontWeight: 700, color: '#eef3fa' }}>
+                  {record.xp_points} XP
+                </span>
+              ) : null}
+            </div>
+          )}
+
+          {record && !isRevoked && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14, alignItems: 'center' }}>
+              <CyberSkillWeb subtrack={record.subtrack} course={record.course} score={record.score_percentage} />
+              <div style={{ display: 'grid', gap: 10 }}>
+                <div style={{ fontSize: 13, color: '#b8c7dc' }}>
+                  Showcase this organizer-issued SALTICOR credential directly on your LinkedIn profile.
+                </div>
+                {(() => {
+                  const issued = new Date(record.issued_at)
+                  const certTitle = `SALTICOR ${record.subtrack || record.course}${record.level ? ` (${record.level})` : ''} Credential`
+                  const certUrl = typeof window !== 'undefined' ? window.location.href : ''
+                  const linkedinUrl = `https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME&name=${encodeURIComponent(certTitle)}&organizationName=${encodeURIComponent('SALTICOR')}&issueYear=${issued.getFullYear()}&issueMonth=${issued.getMonth() + 1}&certUrl=${encodeURIComponent(certUrl)}&certId=${encodeURIComponent(record.welcome_certificate_id || record.learner_id)}`
+                  return (
+                    <a href={linkedinUrl} target="_blank" rel="noopener noreferrer" className="button button-small button-blue" style={{ width: 'fit-content' }}>
+                      <ExternalLink size={14} /> Add to LinkedIn
+                    </a>
+                  )
+                })()}
+              </div>
             </div>
           )}
 

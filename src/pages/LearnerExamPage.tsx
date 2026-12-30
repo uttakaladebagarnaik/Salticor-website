@@ -258,6 +258,8 @@ export function LearnerExamPage() {
               level: onboardingLevel,
               answers: gradePayloadAnswers,
               question_ids: current.questions.map(item => item.id),
+              violation_count: violationsRef.current,
+              duration_seconds: examStartedAtRef.current > 0 ? Math.max(1, Math.round((Date.now() - examStartedAtRef.current) / 1000)) : undefined,
               applicant: pendingApplicant,
             }),
           })

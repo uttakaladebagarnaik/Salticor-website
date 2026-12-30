@@ -2044,6 +2044,8 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
         level?: string
         answers?: Record<string, string>
         question_ids?: string[]
+        violation_count?: number
+        duration_seconds?: number
         applicant?: {
           full_name?: string
           email?: string
@@ -2063,6 +2065,10 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
       const questionIds = Array.isArray(body.question_ids) ? body.question_ids.map(x => String(x)) : []
 
       const graded = gradeQuestionBankSubmission(subtrack, answers, questionIds)
+      const violationCount = Math.max(0, Math.floor(Number(body.violation_count ?? 0) || 0))
+      const durationSeconds = Math.max(0, Math.floor(Number(body.duration_seconds ?? 0) || 0)) || null
+      const focusVerified = violationCount === 0
+      const xpEarned = graded.passed ? Math.round(graded.score_percent * 10) + (focusVerified ? 150 : 0) : 0
 
       // STRICT RULE: ZERO Supabase writes if score_percent < 70!
       let autoApproved = false
@@ -2099,6 +2105,8 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
               p_level: level,
               p_score_percentage: graded.score_percent,
               p_photo_data_url: safePhoto,
+              p_violation_count: violationCount,
+              p_duration_seconds: durationSeconds,
             }),
           }).catch(() => null)
 
@@ -2128,6 +2136,9 @@ Keep questions strictly beginner-friendly, practical, and free of harmful or exp
           total_questions: graded.total_questions,
           passed: graded.passed,
           pass_percentage: 70,
+          focus_verified: focusVerified,
+          duration_seconds: durationSeconds,
+          xp_points: xpEarned,
           auto_approved: autoApproved,
           learner_id: learnerId,
           welcome_certificate_id: certId,
