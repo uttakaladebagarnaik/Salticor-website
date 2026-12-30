@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowLeft,
   ArrowRight,
   Bookmark,
   CheckCircle2,
@@ -27,6 +26,7 @@ import {
 } from '../data/practiceBank'
 import { getApiBase } from '../lib/api'
 import { DsaShardBank, type DsaShardItem } from '../components/DsaShardBank'
+import { Practice3DShell, Tilt3DCard } from '../components/Practice3DShell'
 
 type PracticeMode = 'dsa' | 'mcq'
 type StatusFilter = 'All' | 'Solved' | 'Unsolved' | 'Saved'
@@ -486,51 +486,85 @@ export function PracticePage() {
   }
 
   const cardStyle = {
-    background: 'rgba(11,17,27,0.88)',
-    border: '1px solid rgba(200,214,232,0.14)',
-    boxShadow: '0 10px 30px rgba(0,0,0,0.35)',
+    background: 'rgba(9,15,25,0.78)',
+    backdropFilter: 'blur(14px)',
+    WebkitBackdropFilter: 'blur(14px)',
+    border: '1px solid rgba(200,214,232,0.16)',
+    boxShadow: '0 12px 34px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.06)',
   }
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        background:
-          'radial-gradient(circle at 12% 0%, rgba(229,57,53,0.13), transparent 36%), radial-gradient(circle at 88% 8%, rgba(56,189,248,0.12), transparent 34%), #05080d',
-        color: '#f4f7fb',
-        padding: '96px 16px 72px',
-        overflowX: 'hidden',
-      }}
+    <Practice3DShell
+      hudStats={[
+        { label: 'XP', value: progress.xp, accent: '#38bdf8' },
+        { label: 'SOLVED', value: totalSolved, accent: '#4ade80' },
+        { label: 'STREAK', value: `${progress.streak}d`, accent: '#fb923c' },
+      ]}
     >
-      <div style={{ maxWidth: 1220, margin: '0 auto', display: 'grid', gap: 18 }}>
-        {/* Header */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14 }}>
-          <div>
-            <Link
-              to="/"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                color: '#8da2be',
-                fontFamily: 'monospace',
-                fontSize: 12,
-                textDecoration: 'none',
-                marginBottom: 8,
-              }}
-            >
-              <ArrowLeft size={13} /> Back to SALTICOR
-            </Link>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'monospace', fontSize: 11, color: '#ff6b6b', letterSpacing: 1.5, marginBottom: 4 }}>
-              <Terminal size={13} /> SALTICOR // PRACTICE HUB
+      {/* 3D Arena Hero Strip */}
+      <Tilt3DCard
+        intensity={4}
+        style={{
+          ...cardStyle,
+          padding: '22px 22px',
+          background:
+            'linear-gradient(125deg, rgba(229,57,53,0.16), rgba(9,15,25,0.88) 46%, rgba(56,189,248,0.14))',
+          border: '1px solid rgba(56,189,248,0.32)',
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16 }}>
+          <div style={{ display: 'grid', gap: 8 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontFamily: 'monospace', fontSize: 11, color: '#7dd3fc', letterSpacing: 1.4 }}>
+              <Terminal size={13} color="#ff6b6b" /> 8,688+ Questions · 12 CTF Missions · AI Doubt Solver
             </div>
-            <h1 style={{ margin: 0, fontSize: 'clamp(1.7rem, 4vw, 2.5rem)', letterSpacing: -0.6, lineHeight: 1.08 }}>
-              DSA Problem Arena <span style={{ color: '#38bdf8' }}>&amp; Practice</span>
+            <h1 style={{ margin: 0, fontSize: 'clamp(1.65rem, 4vw, 2.45rem)', letterSpacing: -0.6, lineHeight: 1.08 }}>
+              Cyber Command <span style={{ color: '#38bdf8' }}>Practice OS</span>
             </h1>
-            <p style={{ margin: '8px 0 0', color: '#94a8c4', fontSize: 14, maxWidth: 660 }}>
-              Master algorithms from Beginner to Advanced with structured hints, concept drills, and an on-demand AI Doubt Solver. Progress saves automatically in your browser.
+            <p style={{ margin: 0, color: '#a8bbd4', fontSize: 13.5, maxWidth: 660 }}>
+              Dedicated full-screen 3D workspace for DSA mastery, Topic Drills, and AI-assisted debugging. Zero clutter, instant local progress.
             </p>
           </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => {
+                switchMode('dsa')
+                setDsaSubMode('scratchpad')
+              }}
+              style={{ padding: '8px 12px', fontFamily: 'monospace', fontSize: 11.5, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(200,214,232,0.22)', color: '#e2e8f0', cursor: 'pointer' }}
+            >
+              Coding Scratchpad (18)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                switchMode('dsa')
+                setDsaSubMode('bank')
+              }}
+              style={{ padding: '8px 12px', fontFamily: 'monospace', fontSize: 11.5, background: 'rgba(229,57,53,0.2)', border: '1px solid rgba(255,107,107,0.45)', color: '#fecaca', cursor: 'pointer' }}
+            >
+              AI-Era DSA (5,100)
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('mcq')}
+              style={{ padding: '8px 12px', fontFamily: 'monospace', fontSize: 11.5, background: 'rgba(56,189,248,0.16)', border: '1px solid rgba(56,189,248,0.42)', color: '#e0f2fe', cursor: 'pointer' }}
+            >
+              Topic Practice (3,570)
+            </button>
+            <Link
+              to="/ctf"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '8px 12px', fontFamily: 'monospace', fontSize: 11.5, background: 'rgba(251,191,36,0.14)', border: '1px solid rgba(251,191,36,0.42)', color: '#fde68a', textDecoration: 'none' }}
+            >
+              CTF Arena (12)
+            </Link>
+          </div>
+        </div>
+      </Tilt3DCard>
+
+      <div style={{ display: 'grid', gap: 18 }}>
+        {/* Quick Actions Bar */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 10 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
             <button
               type="button"
@@ -1595,6 +1629,6 @@ export function PracticePage() {
           </div>
         </div>
       )}
-    </div>
+    </Practice3DShell>
   )
 }

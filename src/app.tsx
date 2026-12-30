@@ -53,8 +53,6 @@ const navItems = [
   ['Projects', '/projects'],
   ['Achievements', '/achievements'],
   ['Leaderboard', '/leaderboard'],
-  ['Practice', '/practice'],
-  ['CTF Arena', '/ctf'],
   ['Events', '/events'],
   ['Contact', '/contact'],
 ] as const
@@ -78,7 +76,7 @@ function Header() {
       <div className="header-inner">
         <Brand />
         <nav className="desktop-nav" aria-label="Main navigation">
-          {navItems.slice(0, 8).map(([label, to]) => (
+          {navItems.slice(0, 7).map(([label, to]) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
               {label}
             </NavLink>
@@ -88,7 +86,6 @@ function Header() {
               More <ChevronDown size={13} />
             </button>
             <div className="nav-popover">
-              <Link to="/ctf">CTF Arena</Link>
               <Link to="/leadership">Leadership</Link>
               <Link to="/events">Events & Workshops</Link>
               <Link to="/verify">Verify Member ID</Link>
@@ -97,6 +94,7 @@ function Header() {
           </div>
         </nav>
         <div className="header-actions">
+          <Link className="header-login" to="/practice" target="_blank" rel="noopener noreferrer" style={{ color: '#7dd3fc', borderColor: 'rgba(56,189,248,0.4)' }}>Practice Arena <ArrowUpRight size={13} /></Link>
           <Link className="header-login" to={user ? (role === 'admin' ? '/admin' : '/portal') : '/login'}>
             {user ? (role === 'admin' ? 'Admin' : 'Portal') : 'Login'} <ArrowUpRight size={13} />
           </Link>
@@ -192,9 +190,9 @@ function Footer() {
 
 function PageFrame({ children }: { children: ReactNode }) {
   const location = useLocation()
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
-  }, [location.pathname])
+  const isStandaloneArena = location.pathname === '/practice' || location.pathname === '/ctf'
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }) }, [location.pathname])
+  if (isStandaloneArena) return <>{children}</>
   return (
     <>
       <BootLoader />

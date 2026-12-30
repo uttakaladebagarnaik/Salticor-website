@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Copy,
@@ -21,6 +20,7 @@ import {
   type CtfDifficulty,
   type CtfMission,
 } from '../data/ctfBank'
+import { Practice3DShell, Tilt3DCard } from '../components/Practice3DShell'
 
 type StatusFilter = 'All' | 'Solved' | 'Unsolved'
 
@@ -206,48 +206,51 @@ export function CtfPage() {
   }
 
   const cardStyle = {
-    background: 'rgba(11,17,27,0.88)',
-    border: '1px solid rgba(200,214,232,0.14)',
-    boxShadow: '0 10px 30px rgba(0,0,0,0.35)',
+    background: 'rgba(9,15,25,0.78)',
+    backdropFilter: 'blur(14px)',
+    WebkitBackdropFilter: 'blur(14px)',
+    border: '1px solid rgba(200,214,232,0.16)',
+    boxShadow: '0 12px 34px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.06)',
   }
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        background:
-          'radial-gradient(circle at 10% 0%, rgba(229,57,53,0.14), transparent 36%), radial-gradient(circle at 90% 8%, rgba(56,189,248,0.13), transparent 34%), #05080d',
-        color: '#f4f7fb',
-        padding: '96px 16px 72px',
-        overflowX: 'hidden',
-      }}
+    <Practice3DShell
+      hudStats={[
+        { label: 'CTF XP', value: progress.xp, accent: '#38bdf8' },
+        { label: 'SOLVED', value: `${progress.solvedIds.length}/${CTF_MISSIONS.length}`, accent: '#4ade80' },
+        { label: 'RANK', value: rankTitle, accent: '#fde68a' },
+      ]}
     >
-      <div style={{ maxWidth: 1220, margin: '0 auto', display: 'grid', gap: 18 }}>
-        {/* Header */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14 }}>
-          <div>
-            <Link
-              to="/"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#8da2be', fontFamily: 'monospace', fontSize: 12, textDecoration: 'none', marginBottom: 8 }}
-            >
-              <ArrowLeft size={13} /> Back to SALTICOR
-            </Link>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'monospace', fontSize: 11, color: '#ff6b6b', letterSpacing: 1.5, marginBottom: 4 }}>
-              <Flag size={13} /> SALTICOR // WEEKLY MINI-CTF ARENA
+      <div style={{ display: 'grid', gap: 18 }}>
+        {/* 3D Arena Header */}
+        <Tilt3DCard
+          intensity={4}
+          style={{
+            ...cardStyle,
+            padding: '20px 22px',
+            background:
+              'linear-gradient(125deg, rgba(229,57,53,0.16), rgba(9,15,25,0.88) 46%, rgba(56,189,248,0.14))',
+            border: '1px solid rgba(56,189,248,0.32)',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14 }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'monospace', fontSize: 11, color: '#ff6b6b', letterSpacing: 1.5, marginBottom: 4 }}>
+                <Flag size={13} /> SALTICOR // WEEKLY MINI-CTF ARENA
+              </div>
+              <h1 style={{ margin: 0, fontSize: 'clamp(1.7rem, 4vw, 2.5rem)', letterSpacing: -0.6, lineHeight: 1.08 }}>
+                Defensive Cyber <span style={{ color: '#38bdf8' }}>CTF Arena</span>
+              </h1>
+              <p style={{ margin: '8px 0 0', color: '#a8bbd4', fontSize: 13.5, maxWidth: 660 }}>
+                Safe, educational missions covering encoding, log triage, web defense, Linux CLI, AI prompt safety, and networking. All flags are verified locally with SHA-256.
+              </p>
             </div>
-            <h1 style={{ margin: 0, fontSize: 'clamp(1.7rem, 4vw, 2.5rem)', letterSpacing: -0.6, lineHeight: 1.08 }}>
-              Defensive Cyber <span style={{ color: '#38bdf8' }}>CTF Arena</span>
-            </h1>
-            <p style={{ margin: '8px 0 0', color: '#94a8c4', fontSize: 14, maxWidth: 660 }}>
-              Safe, educational missions covering encoding, log triage, web defense, Linux CLI, AI prompt safety, and networking. All flags are verified locally with SHA-256.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDecoderOpen(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
+            <button
+              type="button"
+              onClick={() => setDecoderOpen(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
               gap: 7,
               padding: '10px 16px',
               background: 'linear-gradient(135deg, rgba(56,189,248,0.2), rgba(59,130,246,0.14))',
@@ -261,7 +264,8 @@ export function CtfPage() {
           >
             <Wrench size={14} /> MINI CYBER DECODER
           </button>
-        </div>
+          </div>
+        </Tilt3DCard>
 
         {/* Top Stats Strip */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
@@ -581,6 +585,6 @@ export function CtfPage() {
           </div>
         </div>
       )}
-    </div>
+    </Practice3DShell>
   )
 }
