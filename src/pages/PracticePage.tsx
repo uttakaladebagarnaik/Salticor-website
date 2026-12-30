@@ -28,6 +28,7 @@ import { getApiBase } from '../lib/api'
 import { DsaShardBank, type DsaShardItem } from '../components/DsaShardBank'
 import { Practice3DShell, Tilt3DCard } from '../components/Practice3DShell'
 import { AiTutorSolution } from '../components/AiTutorSolution'
+import { syncLocalXpToLeaderboard, type SyncStatus } from '../lib/xpSync'
 
 type PracticeMode = 'dsa' | 'mcq'
 type StatusFilter = 'All' | 'Solved' | 'Unsolved' | 'Saved'
@@ -147,6 +148,7 @@ function buildCuratedFallback(
 
 export function PracticePage() {
   const [progress, setProgress] = useState<PracticeProgress>(loadProgress)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [mode, setMode] = useState<PracticeMode>('dsa')
 
   // Filters
@@ -189,6 +191,20 @@ export function PracticePage() {
       // Ignore storage quota errors
     }
   }, [progress])
+
+  const triggerSync = async () => {
+    setSyncStatus('syncing')
+    const status = await syncLocalXpToLeaderboard()
+    setSyncStatus(status)
+  }
+
+  useEffect(() => {
+    if (progress.xp <= 0 && progress.solvedDsa.length + progress.solvedMcq.length <= 0) return
+    const timer = setTimeout(() => {
+      void triggerSync()
+    }, 900)
+    return () => clearTimeout(timer)
+  }, [progress.xp, progress.solvedDsa.length, progress.solvedMcq.length])
 
   // Fetch topic pack manifest once when Topic Practice is opened
   useEffect(() => {
@@ -512,6 +528,8 @@ export function PracticePage() {
         { label: 'SOLVED', value: totalSolved, accent: '#4ade80' },
         { label: 'STREAK', value: `${progress.streak}d`, accent: '#fb923c' },
       ]}
+      syncStatus={syncStatus}
+      onSyncXp={() => void triggerSync()}
     >
       {/* 3D Arena Hero Strip */}
       <Tilt3DCard

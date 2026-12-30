@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowLeft, Flag, LogOut, ShieldCheck, Terminal, Trophy } from 'lucide-react'
+import { ArrowLeft, Flag, LogOut, RefreshCw, ShieldCheck, Terminal, Trophy } from 'lucide-react'
 import { SpiderMark } from '../brand'
+import type { SyncStatus } from '../lib/xpSync'
 import {
   clearVerifiedLearner,
   LearnerAccessGate,
@@ -283,9 +284,13 @@ export function Tilt3DCard({
 export function Practice3DShell({
   children,
   hudStats = [],
+  syncStatus = 'idle',
+  onSyncXp,
 }: {
   children: ReactNode
   hudStats?: HudStat[]
+  syncStatus?: SyncStatus
+  onSyncXp?: () => void
 }) {
   const { pathname } = useLocation()
   const [session, setSession] = useState<VerifiedLearnerSession | null>(readVerifiedLearner)
@@ -424,6 +429,53 @@ export function Practice3DShell({
             ))}
             {session && (
               <>
+                {onSyncXp && (
+                  <button
+                    type="button"
+                    onClick={onSyncXp}
+                    disabled={syncStatus === 'syncing'}
+                    title="Sync local Practice & CTF XP to Leaderboard"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '5px 9px',
+                      background:
+                        syncStatus === 'synced'
+                          ? 'rgba(34,197,94,0.14)'
+                          : syncStatus === 'local'
+                          ? 'rgba(245,158,11,0.14)'
+                          : 'rgba(56,189,248,0.14)',
+                      border: `1px solid ${
+                        syncStatus === 'synced'
+                          ? 'rgba(74,222,128,0.42)'
+                          : syncStatus === 'local'
+                          ? 'rgba(251,191,36,0.42)'
+                          : 'rgba(56,189,248,0.42)'
+                      }`,
+                      color:
+                        syncStatus === 'synced'
+                          ? '#86efac'
+                          : syncStatus === 'local'
+                          ? '#fde68a'
+                          : '#bae6fd',
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      cursor: syncStatus === 'syncing' ? 'wait' : 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <RefreshCw size={11} />{' '}
+                    {syncStatus === 'syncing'
+                      ? 'Syncing…'
+                      : syncStatus === 'synced'
+                      ? 'Synced ✓'
+                      : syncStatus === 'local'
+                      ? 'Local only'
+                      : 'Sync XP'}
+                  </button>
+                )}
                 <div
                   title={session.name}
                   style={{

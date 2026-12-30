@@ -21,6 +21,7 @@ import {
   type CtfMission,
 } from '../data/ctfBank'
 import { Practice3DShell, Tilt3DCard } from '../components/Practice3DShell'
+import { syncLocalXpToLeaderboard, type SyncStatus } from '../lib/xpSync'
 
 type StatusFilter = 'All' | 'Solved' | 'Unsolved'
 
@@ -89,6 +90,7 @@ function diffStyle(d: CtfDifficulty) {
 
 export function CtfPage() {
   const [progress, setProgress] = useState<CtfProgress>(loadProgress)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [diffFilter, setDiffFilter] = useState<'All' | CtfDifficulty>('All')
   const [catFilter, setCatFilter] = useState<'All' | CtfCategory>('All')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
@@ -112,6 +114,20 @@ export function CtfPage() {
       // Ignore storage quota errors
     }
   }, [progress])
+
+  const triggerSync = async () => {
+    setSyncStatus('syncing')
+    const status = await syncLocalXpToLeaderboard()
+    setSyncStatus(status)
+  }
+
+  useEffect(() => {
+    if (progress.xp <= 0 && progress.solvedIds.length <= 0) return
+    const timer = setTimeout(() => {
+      void triggerSync()
+    }, 900)
+    return () => clearTimeout(timer)
+  }, [progress.xp, progress.solvedIds.length])
 
   const filtered = useMemo(
     () =>
@@ -220,6 +236,8 @@ export function CtfPage() {
         { label: 'SOLVED', value: `${progress.solvedIds.length}/${CTF_MISSIONS.length}`, accent: '#4ade80' },
         { label: 'RANK', value: rankTitle, accent: '#fde68a' },
       ]}
+      syncStatus={syncStatus}
+      onSyncXp={() => void triggerSync()}
     >
       <div style={{ display: 'grid', gap: 18 }}>
         {/* 3D Arena Header */}

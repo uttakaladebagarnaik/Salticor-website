@@ -2244,7 +2244,7 @@ Instructions:
       if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
         return json({ ok: false, error: 'Verification service unavailable.' }, 503, origin)
       }
-      const queryUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=eq.${encodeURIComponent(learnerId)}&status=eq.verified&select=learner_id,full_name,department,level&limit=1`
+      const queryUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=eq.${encodeURIComponent(learnerId)}&status=eq.active&select=learner_id,full_name,department,level&limit=1`
       const dbRes = await fetch(queryUrl, {
         headers: {
           apikey: env.SUPABASE_SERVICE_ROLE_KEY,
@@ -2272,6 +2272,72 @@ Instructions:
           full_name: hit.full_name,
           department: hit.department ?? '',
           level: hit.level ?? '',
+        },
+        200,
+        origin,
+      )
+    }
+
+    // Public rate-limited XP sync for verified learners (service_role RPC only, zero PII returned)
+    if (request.method === 'POST' && path === '/api/public/sync-practice-xp') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`sync-xp-ip:${ip}`, 30, 10 * 60 * 1000)) {
+        return json({ ok: false, error: 'Rate limit reached. Please wait a moment.' }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        learner_id?: string
+        practice_xp?: number
+        solved_count?: number
+        ctf_xp?: number
+      }
+      const learnerId = String(body.learner_id ?? '').trim().toUpperCase()
+      if (!/^SLC-LRN-\d{4,}$/.test(learnerId)) {
+        return json({ ok: false, error: 'Invalid learner ID format.' }, 400, origin)
+      }
+      const clampInt = (v: unknown, max: number) => {
+        const n = Number(v)
+        if (!Number.isFinite(n)) return 0
+        return Math.max(0, Math.min(max, Math.round(n)))
+      }
+      const practiceXp = clampInt(body.practice_xp, 250000)
+      const solvedCount = clampInt(body.solved_count, 10000)
+      const ctfXp = clampInt(body.ctf_xp, 10000)
+
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return json({ ok: false, error: 'Sync service unavailable.' }, 503, origin)
+      }
+
+      const rpcUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/rpc/sync_learner_practice_xp`
+      const rpcRes = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          p_learner_id: learnerId,
+          p_practice_xp: practiceXp,
+          p_solved_count: solvedCount,
+          p_ctf_xp: ctfXp,
+        }),
+      })
+      if (!rpcRes.ok) {
+        return json({ ok: false, error: 'Could not sync XP right now.' }, 502, origin)
+      }
+      const data = (await rpcRes.json().catch(() => ({}))) as {
+        learner_id?: string
+        practice_xp?: number
+        ctf_xp?: number
+        total_xp?: number
+      }
+      return json(
+        {
+          ok: true,
+          learner_id: data.learner_id ?? learnerId,
+          practice_xp: data.practice_xp ?? practiceXp,
+          ctf_xp: data.ctf_xp ?? ctfXp,
+          total_xp: data.total_xp ?? practiceXp + ctfXp,
         },
         200,
         origin,

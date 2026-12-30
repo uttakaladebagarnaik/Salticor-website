@@ -25,6 +25,8 @@ type LeaderboardEntry = {
   score_percentage: number | null
   focus_verified: boolean
   xp_points: number
+  practice_xp?: number
+  ctf_xp?: number
   photo_data_url: string | null
 }
 
