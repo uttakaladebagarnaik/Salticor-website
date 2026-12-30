@@ -64,12 +64,22 @@ const CARD_SCALE = 2
 const CERT_W = 1485
 const CERT_H = 1050
 
+const PRODUCTION_SITE_URL = 'https://salticor-website.uttakaladeba-codes.workers.dev'
+
+function getPublicSiteOrigin(): string {
+  const configuredSite = (import.meta.env?.VITE_SITE_URL as string | undefined)?.trim()
+  if (configuredSite && /^https:\/\//i.test(configuredSite)) {
+    return configuredSite.replace(/\/+$/, '')
+  }
+  if (typeof window !== 'undefined' && /^https:\/\//i.test(window.location.origin)) {
+    return window.location.origin.replace(/\/+$/, '')
+  }
+  // Never embed http://localhost:* into scannable PDF/PVC QR codes
+  return PRODUCTION_SITE_URL
+}
+
 function getVerifyUrl(token: string, view: 'id' | 'certificate'): string {
-  const origin =
-    typeof window !== 'undefined'
-      ? window.location.origin
-      : 'https://salticor-website.uttakaladeba-codes.workers.dev'
-  return `${origin.replace(/\/+$/, '')}/verify-learner/${encodeURIComponent(token)}?view=${view}`
+  return `${getPublicSiteOrigin()}/verify-learner/${encodeURIComponent(token)}?view=${view}`
 }
 
 export function loadSafeImage(src?: string | null): Promise<HTMLImageElement | null> {
@@ -586,12 +596,7 @@ export async function renderLearnerIdBack(
   const bqs = 186
   const bqx = CARD_W - 56 - bqs // 769
   const bqy = 236
-  const siteOrigin = (
-    typeof window !== 'undefined'
-      ? window.location.origin
-      : 'https://salticor-website.uttakaladeba-codes.workers.dev'
-  ).replace(/\/+$/, '')
-  const websiteQrData = await QRCode.toDataURL(`${siteOrigin}/`, {
+  const websiteQrData = await QRCode.toDataURL(`${getPublicSiteOrigin()}/`, {
     width: 480,
     margin: 1,
     color: { dark: '#08090c', light: '#ffffff' },

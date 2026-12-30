@@ -51,12 +51,20 @@ export function VerifyLearnerPage() {
         setLoading(false)
         return
       }
+      const cleanToken = learnerId.trim().toLowerCase()
+      if (!/^[0-9a-f]{64}$/.test(cleanToken)) {
+        setErrorMsg(
+          'This QR code is either a sample preview or uses an older format. Click "Rotate QR" inside Admin → Learners to issue a fresh verifiable QR code.',
+        )
+        setLoading(false)
+        return
+      }
       const { data, error } = await supabase.rpc('verify_learner_credential', {
-        p_token: learnerId.trim().toLowerCase(),
+        p_token: cleanToken,
       })
       if (!alive) return
       if (error) {
-        setErrorMsg('Credential lookup is currently unavailable.')
+        setErrorMsg(`Credential verification service error: ${error.message}`)
       } else {
         const row = Array.isArray(data) ? (data[0] as VerifiedLearner | undefined) : (data as VerifiedLearner | null)
         setRecord(row ?? null)
