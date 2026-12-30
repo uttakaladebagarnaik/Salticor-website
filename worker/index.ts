@@ -2344,6 +2344,210 @@ Instructions:
       )
     }
 
+    // Public rate-limited recruiter bulk verify (max 25 SLC-LRN-XXXX IDs, ZERO PII)
+    if (request.method === 'POST' && path === '/api/public/verify-batch') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`verify-batch-ip:${ip}`, 20, 10 * 60 * 1000)) {
+        return json({ ok: false, error: 'Too many requests. Please wait a moment.' }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as { learner_ids?: unknown }
+      const rawList = Array.isArray(body.learner_ids) ? body.learner_ids : []
+      const uniqueIds = Array.from(
+        new Set(
+          rawList
+            .map(x => String(x ?? '').trim().toUpperCase())
+            .filter(id => /^SLC-LRN-\d{4,}$/.test(id)),
+        ),
+      ).slice(0, 25)
+
+      if (uniqueIds.length === 0) {
+        return json({ ok: false, error: 'Provide at least one valid SLC-LRN-XXXX ID.' }, 400, origin)
+      }
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return json({ ok: false, error: 'Verification service unavailable.' }, 503, origin)
+      }
+
+      const inClause = uniqueIds.map(id => encodeURIComponent(id)).join(',')
+      const queryUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=in.(${inClause})&status=eq.active&select=learner_id,full_name,technical_interests,subtrack,level,score_percentage,focus_verified,xp_points,practice_solved_count`
+      const dbRes = await fetch(queryUrl, {
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          Accept: 'application/json',
+        },
+      })
+      if (!dbRes.ok) {
+        return json({ ok: false, error: 'Could not verify learner IDs right now.' }, 502, origin)
+      }
+      const rows = (await dbRes.json().catch(() => [])) as Array<{
+        learner_id: string
+        full_name: string
+        technical_interests?: string[] | null
+        subtrack?: string | null
+        level?: string | null
+        score_percentage?: number | null
+        focus_verified?: boolean | null
+        xp_points?: number | null
+        practice_solved_count?: number | null
+      }>
+      const byId = new Map(rows.map(r => [String(r.learner_id).toUpperCase(), r]))
+
+      const results = uniqueIds.map(id => {
+        const hit = byId.get(id)
+        if (!hit) {
+          return {
+            learner_id: id,
+            full_name: null,
+            department: null,
+            score: null,
+            focus_verified: false,
+            xp_points: 0,
+            practice_solved_count: 0,
+            status: 'NOT_FOUND' as const,
+          }
+        }
+        return {
+          learner_id: hit.learner_id,
+          full_name: hit.full_name,
+          department: hit.subtrack || hit.technical_interests?.[0] || 'general_tech',
+          score: hit.score_percentage ?? null,
+          focus_verified: Boolean(hit.focus_verified),
+          xp_points: Number(hit.xp_points ?? 0),
+          practice_solved_count: Number(hit.practice_solved_count ?? 0),
+          status: 'VERIFIED' as const,
+        }
+      })
+
+      return json({ ok: true, results }, 200, origin)
+    }
+
+    // Public rate-limited manual UPI plan unlock submission (zero gateway fees)
+    if (request.method === 'POST' && path === '/api/public/plan-request') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`plan-req-ip:${ip}`, 10, 10 * 60 * 1000)) {
+        return json({ ok: false, error: 'Too many requests. Please wait a moment.' }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        learner_id?: string
+        plan_code?: string
+        amount_inr?: number
+        utr_ref?: string
+      }
+      const learnerId = String(body.learner_id ?? '').trim().toUpperCase()
+      const planCode = String(body.plan_code ?? '').trim().slice(0, 40)
+      const utrRef = String(body.utr_ref ?? '').replace(/\D/g, '')
+      const allowedPrices: Record<string, number> = {
+        cheatsheet_19: 19,
+        ctf_pass_29: 29,
+        ai_boost_39: 39,
+        pro_pass_299: 299,
+        placement_kit_399: 399,
+        college_squad_999: 999,
+      }
+      if (!/^SLC-LRN-\d{4,}$/.test(learnerId)) {
+        return json({ ok: false, error: 'Invalid Learner ID format.' }, 400, origin)
+      }
+      if (!(planCode in allowedPrices)) {
+        return json({ ok: false, error: 'Unknown plan selected.' }, 400, origin)
+      }
+      if (!/^\d{12}$/.test(utrRef)) {
+        return json({ ok: false, error: 'UTR reference must be exactly 12 digits.' }, 400, origin)
+      }
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return json({ ok: false, error: 'Plan request service unavailable.' }, 503, origin)
+      }
+      const insUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/plan_requests`
+      const insRes = await fetch(insUrl, {
+        method: 'POST',
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({
+          learner_id: learnerId,
+          plan_code: planCode,
+          amount_inr: allowedPrices[planCode],
+          utr_ref: utrRef,
+          status: 'pending',
+        }),
+      })
+      if (!insRes.ok) {
+        const text = await insRes.text().catch(() => '')
+        if (text.includes('duplicate') || insRes.status === 409) {
+          return json({ ok: false, error: 'This UTR reference was already submitted.' }, 409, origin)
+        }
+        return json({ ok: false, error: 'Could not save plan request.' }, 502, origin)
+      }
+      return json({ ok: true }, 201, origin)
+    }
+
+    // Founder-only: list manual UPI plan requests
+    if (request.method === 'GET' && path === '/api/admin/plan-requests') {
+      const founder = await requireFounder(request, env, origin)
+      if (founder instanceof Response) return founder
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return json({ ok: false, error: 'Database unavailable.' }, 503, origin)
+      }
+      const qUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/plan_requests?select=id,learner_id,plan_code,amount_inr,utr_ref,status,created_at,reviewed_at&order=created_at.desc&limit=100`
+      const dbRes = await fetch(qUrl, {
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          Accept: 'application/json',
+        },
+      })
+      if (!dbRes.ok) return json({ ok: false, error: 'Failed to load plan requests.' }, 502, origin)
+      const rows = await dbRes.json().catch(() => [])
+      return json({ ok: true, rows }, 200, origin)
+    }
+
+    // Founder-only: approve or reject a manual UPI plan request
+    const reviewMatch = request.method === 'POST' ? path.match(/^\/api\/admin\/plan-requests\/([0-9a-f-]+)\/review$/i) : null
+    if (reviewMatch) {
+      const founder = await requireFounder(request, env, origin)
+      if (founder instanceof Response) return founder
+      const reqId = reviewMatch[1]
+      const body = (await request.json().catch(() => ({}))) as { action?: string }
+      const action = body.action === 'approve' ? 'approve' : body.action === 'reject' ? 'reject' : ''
+      if (!action) return json({ ok: false, error: 'Invalid action.' }, 400, origin)
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return json({ ok: false, error: 'Database unavailable.' }, 503, origin)
+      }
+      const base = env.SUPABASE_URL.replace(/\/+$/, '')
+      const headers = {
+        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      }
+      const getRes = await fetch(`${base}/rest/v1/plan_requests?id=eq.${encodeURIComponent(reqId)}&select=*&limit=1`, { headers })
+      const reqRows = (await getRes.json().catch(() => [])) as Array<{ learner_id: string; plan_code: string }>
+      const target = reqRows[0]
+      if (!target) return json({ ok: false, error: 'Request not found.' }, 404, origin)
+
+      await fetch(`${base}/rest/v1/plan_requests?id=eq.${encodeURIComponent(reqId)}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          status: action === 'approve' ? 'approved' : 'rejected',
+          reviewed_at: new Date().toISOString(),
+        }),
+      })
+
+      if (action === 'approve') {
+        const days = target.plan_code === 'ai_boost_39' ? 7 : target.plan_code === 'college_squad_999' ? 30 : 90
+        const proUntil = new Date(Date.now() + days * 86400000).toISOString()
+        await fetch(`${base}/rest/v1/learners?learner_id=eq.${encodeURIComponent(target.learner_id)}`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ plan_tier: target.plan_code, pro_until: proUntil }),
+        })
+      }
+      return json({ ok: true }, 200, origin)
+    }
+
     return json({ error: 'Route not found' }, 404, origin)
   },
 }

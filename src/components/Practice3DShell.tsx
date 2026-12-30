@@ -286,11 +286,13 @@ export function Practice3DShell({
   hudStats = [],
   syncStatus = 'idle',
   onSyncXp,
+  liteMode = false,
 }: {
   children: ReactNode
   hudStats?: HudStat[]
   syncStatus?: SyncStatus
   onSyncXp?: () => void
+  liteMode?: boolean
 }) {
   const { pathname } = useLocation()
   const [session, setSession] = useState<VerifiedLearnerSession | null>(readVerifiedLearner)
@@ -303,6 +305,7 @@ export function Practice3DShell({
   const navLinks = [
     { to: '/practice', label: 'Practice Hub', icon: Terminal, match: pathname === '/practice' },
     { to: '/ctf', label: 'CTF Arena', icon: Flag, match: pathname === '/ctf' },
+    { to: '/terminal', label: 'Terminal', icon: Terminal, match: pathname === '/terminal' },
     { to: '/leaderboard', label: 'Leaderboard', icon: Trophy, match: pathname === '/leaderboard' },
   ]
 
@@ -316,7 +319,7 @@ export function Practice3DShell({
         overflowX: 'hidden',
       }}
     >
-      <Cyber3DCanvas />
+      {!liteMode && <Cyber3DCanvas />}
 
       {/* Dedicated Minimal Floating 3D Command HUD */}
       <header

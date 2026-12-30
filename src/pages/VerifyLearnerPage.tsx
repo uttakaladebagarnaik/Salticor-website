@@ -391,6 +391,65 @@ export function VerifyLearnerPage() {
             </div>
           )}
 
+          {record && !isRevoked && (
+            <div
+              style={{
+                padding: 16,
+                background: 'linear-gradient(135deg, rgba(15,23,42,0.95), rgba(30,41,59,0.72), rgba(8,14,24,0.96))',
+                border: '1.5px solid rgba(148,163,184,0.45)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.14), 0 10px 28px rgba(0,0,0,0.45)',
+                display: 'grid',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: 'monospace', fontSize: 11.5, fontWeight: 900, letterSpacing: 1.8, color: '#f8fafc' }}>
+                  <ShieldCheck size={15} color="#38bdf8" /> SLC-VERIFIED DIGITAL STAMP
+                </span>
+                <span
+                  style={{
+                    padding: '3px 9px',
+                    fontFamily: 'monospace',
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    letterSpacing: 1,
+                    border: record.focus_verified ? '1px solid #ff2e44' : '1px solid rgba(148,163,184,0.4)',
+                    background: record.focus_verified ? 'rgba(255,46,68,0.14)' : 'rgba(148,163,184,0.12)',
+                    color: record.focus_verified ? '#fecaca' : '#cbd5e1',
+                  }}
+                >
+                  {record.focus_verified ? 'FOCUS-VERIFIED' : 'STANDARD'}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, fontFamily: 'monospace', fontSize: 11.5 }}>
+                <div>
+                  <div style={{ color: '#8fa6c4', fontSize: 10 }}>LEARNER ID</div>
+                  <div style={{ color: '#ffffff', fontWeight: 700, marginTop: 2 }}>{record.learner_id}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#8fa6c4', fontSize: 10 }}>ISSUE DATE</div>
+                  <div style={{ color: '#e2e8f0', marginTop: 2 }}>{new Date(record.issued_at).toLocaleDateString()}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#8fa6c4', fontSize: 10 }}>EXAM SCORE</div>
+                  <div style={{ color: '#e2e8f0', marginTop: 2 }}>{record.score_percentage !== null && record.score_percentage !== undefined ? `${record.score_percentage}%` : 'Verified'}</div>
+                </div>
+                <div>
+                  <div style={{ color: '#8fa6c4', fontSize: 10 }}>TOTAL XP</div>
+                  <div style={{ color: '#7dd3fc', fontWeight: 700, marginTop: 2 }}>{record.xp_points ?? 0} XP</div>
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <div style={{ color: '#8fa6c4', fontSize: 10 }}>DIGEST FINGERPRINT</div>
+                  <div style={{ color: '#86efac', marginTop: 2, wordBreak: 'break-all' }}>
+                    {record.welcome_certificate_id
+                      ? `SLC-${record.learner_id.replace(/[^0-9A-Z]/g, '')}-${record.welcome_certificate_id.slice(-6).toUpperCase()}`
+                      : `SLC-${record.learner_id.replace(/[^0-9A-Z]/g, '')}`}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {record && !isRevoked && (record.focus_verified || record.duration_seconds || record.xp_points) && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
               {record.focus_verified && (

@@ -28,6 +28,9 @@ import { RouteSeo } from './components/RouteSeo'
 const VerifyLearnerPage = lazy(() => import('./pages/VerifyLearnerPage').then(m => ({ default: m.VerifyLearnerPage })))
 const LearnerExamPage = lazy(() => import('./pages/LearnerExamPage').then(m => ({ default: m.LearnerExamPage })))
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then(m => ({ default: m.LeaderboardPage })))
+const VerifyBatchPage = lazy(() => import('./pages/VerifyBatchPage').then(m => ({ default: m.VerifyBatchPage })))
+const TerminalPage = lazy(() => import('./pages/TerminalPage').then(m => ({ default: m.TerminalPage })))
+const PricingPage = lazy(() => import('./pages/PricingPage').then(m => ({ default: m.PricingPage })))
 const PracticePage = lazy(() => import('./pages/PracticePage').then(m => ({ default: m.PracticePage })))
 const CtfPage = lazy(() => import('./pages/CtfPage').then(m => ({ default: m.CtfPage })))
 import { useAuth } from './auth'
@@ -89,6 +92,8 @@ function Header() {
               <Link to="/leadership">Leadership</Link>
               <Link to="/events">Events & Workshops</Link>
               <Link to="/verify">Verify Member ID</Link>
+            <Link to="/verify-batch">Bulk Verify</Link>
+            <Link to="/pricing">Plans</Link>
               <Link to="/contact">Contact</Link>
             </div>
           </div>
@@ -176,6 +181,8 @@ function Footer() {
             <Link to="/events">Events & Workshops</Link>
             <Link to="/join" target="_blank" rel="noopener noreferrer">Join SALTICOR</Link>
             <Link to="/verify">Verify Member ID</Link>
+            <Link to="/verify-batch">Bulk Verify</Link>
+            <Link to="/pricing">Plans</Link>
             <Link to="/contact">Contact</Link>
           </div>
         </div>
@@ -190,7 +197,7 @@ function Footer() {
 
 function PageFrame({ children }: { children: ReactNode }) {
   const location = useLocation()
-  const isStandaloneArena = location.pathname === '/practice' || location.pathname === '/ctf'
+  const isStandaloneArena = location.pathname === '/practice' || location.pathname === '/ctf' || location.pathname === '/terminal'
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }) }, [location.pathname])
   if (isStandaloneArena) return <>{children}</>
   return (
@@ -1786,6 +1793,9 @@ export default function App() {
         <Route path="/verify-learner/:learnerId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading verification…</div></div>}><VerifyLearnerPage /></Suspense>} />
         <Route path="/learner-exam" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
         <Route path="/leaderboard" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading leaderboard…</div></div>}><LeaderboardPage /></Suspense>} />
+        <Route path="/verify-batch" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading bulk verification…</div></div>}><VerifyBatchPage /></Suspense>} />
+        <Route path="/terminal" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading virtual terminal…</div></div>}><TerminalPage /></Suspense>} />
+        <Route path="/pricing" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading plans…</div></div>}><PricingPage /></Suspense>} />
         <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arena…</div></div>}><PracticePage /></Suspense>} />
         <Route path="/ctf" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading CTF arena…</div></div>}><CtfPage /></Suspense>} />
         <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />

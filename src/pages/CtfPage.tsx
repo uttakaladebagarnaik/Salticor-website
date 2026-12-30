@@ -502,6 +502,12 @@ export function CtfPage() {
               >
                 <Wrench size={13} /> Open Decoder
               </button>
+              <Link
+                to="/terminal"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(200,214,232,0.22)', color: '#e2e8f0', fontFamily: 'monospace', fontSize: 11.5, textDecoration: 'none' }}
+              >
+                <Terminal size={13} /> Open in Terminal
+              </Link>
             </div>
 
             {shownHints > 0 && (

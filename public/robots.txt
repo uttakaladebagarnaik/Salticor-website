@@ -10,6 +10,8 @@ Allow: /projects
 Allow: /achievements
 Allow: /events
 Allow: /join
+Allow: /leaderboard
+Allow: /verify-batch
 Allow: /contact
 Allow: /verify$
 

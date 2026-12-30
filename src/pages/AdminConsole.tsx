@@ -21,6 +21,7 @@ import { configured, siteUrl, supabase, type Member } from '../supabase'
 import { IdCardStudio, type IdCardSubject } from '../components/IdCardStudio'
 import { CertificateStudio } from '../components/CertificateStudio'
 import { LearnerManager } from '../components/LearnerManager'
+import { PlanRequestsPanel } from '../components/PlanRequestsPanel'
 import { PortfolioManager } from '../components/PortfolioManager'
 import { DEFAULT_LAYOUT_CONFIG, OFFICIAL_HOMEPAGE_URL } from '../components/idCardSchema'
 import { getApiBase } from '../lib/api'
@@ -1067,7 +1068,12 @@ export function AdminConsole() {
             </div>
           )}
 
-          {!loading && section === 'learners' && <LearnerManager />}
+          {!loading && section === 'learners' && (
+            <>
+              <LearnerManager />
+              <PlanRequestsPanel />
+            </>
+          )}
 
           {!loading && section === 'settings' && (
             <div className="eco-card">

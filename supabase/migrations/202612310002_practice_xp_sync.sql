@@ -99,6 +99,7 @@ returns table (
   focus_verified boolean,
   xp_points integer,
   practice_xp integer,
+  practice_solved_count integer,
   ctf_xp integer,
   photo_data_url text
 )
@@ -118,6 +119,7 @@ as $$
     l.focus_verified,
     coalesce(l.xp_points, 0) as xp_points,
     coalesce(l.practice_xp, 0) as practice_xp,
+    coalesce(l.practice_solved_count, 0) as practice_solved_count,
     coalesce(l.ctf_xp, 0) as ctf_xp,
     l.photo_data_url
   from public.learners l

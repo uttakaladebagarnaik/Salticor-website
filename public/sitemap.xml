@@ -74,7 +74,19 @@
   </url>
   <url>
     <loc>https://salticor-website.uttakaladeba-codes.workers.dev/join</loc>
-    <lastmod>2026-12-26</lastmod>
+    <lastmod>2026-12-30</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://salticor-website.uttakaladeba-codes.workers.dev/leaderboard</loc>
+    <lastmod>2026-12-30</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://salticor-website.uttakaladeba-codes.workers.dev/verify-batch</loc>
+    <lastmod>2026-12-30</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>

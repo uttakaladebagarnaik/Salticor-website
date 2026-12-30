@@ -26,6 +26,7 @@ type LeaderboardEntry = {
   focus_verified: boolean
   xp_points: number
   practice_xp?: number
+  practice_solved_count?: number
   ctf_xp?: number
   photo_data_url: string | null
 }
@@ -234,7 +235,7 @@ export function LeaderboardPage() {
         <h1>
           Learner <span>Leaderboard.</span>
         </h1>
-        <p>Verified learners ranked strictly by server-computed XP, assessment scores, and FOCUS-VERIFIED integrity seals.</p>
+        <p>Verified learners ranked strictly by server-computed XP, assessment scores, and FOCUS-VERIFIED integrity seals. <Link to="/verify-batch" style={{ color: '#7dd3fc', textDecoration: 'underline', marginLeft: 6 }}>Bulk Verify</Link></p>
       </div>
 
       {/* Live Stats Strip */}
@@ -507,7 +508,11 @@ export function LeaderboardPage() {
                       {r.level ? <span style={{ color: '#8fa6c4', fontSize: 12 }}> ({r.level})</span> : null}
                     </td>
                     <td style={{ padding: '10px 8px', fontFamily: 'monospace', color: '#fff' }}>
-                      {r.score_percentage !== null ? `${r.score_percentage}%` : '—'}
+                      {r.score_percentage !== null
+                        ? `${r.score_percentage}%`
+                        : (r.practice_solved_count ?? 0) > 0
+                        ? `${r.practice_solved_count} Qs`
+                        : <span style={{ fontSize: 11.5, color: '#8da2be' }}>Exam N/A</span>}
                     </td>
                     <td style={{ padding: '10px 8px' }}>
                       {r.focus_verified ? (
@@ -515,7 +520,9 @@ export function LeaderboardPage() {
                           <Award size={12} color="#ff2e44" /> FOCUS-VERIFIED
                         </span>
                       ) : (
-                        <span style={{ fontSize: 11.5, color: '#6f84a0' }}>—</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', padding: '2px 7px', border: '1px solid rgba(148,163,184,0.3)', background: 'rgba(148,163,184,0.08)', fontFamily: 'monospace', fontSize: 10, color: '#94a8c4', letterSpacing: 0.6 }}>
+                          STANDARD
+                        </span>
                       )}
                     </td>
                     <td style={{ padding: '10px 8px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 800, color: '#ff5d73' }}>
@@ -593,7 +600,11 @@ export function LeaderboardPage() {
               <div style={{ padding: 12, background: '#060a13', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: 10.5, color: '#94a8c4' }}>SCORE</div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: '#fff' }}>
-                  {selected.score_percentage !== null ? `${selected.score_percentage}%` : '—'}
+                  {selected.score_percentage !== null
+                    ? `${selected.score_percentage}%`
+                    : (selected.practice_solved_count ?? 0) > 0
+                    ? `${selected.practice_solved_count} Qs`
+                    : 'Exam N/A'}
                 </div>
               </div>
               <div style={{ padding: 12, background: '#060a13', border: '1px solid var(--line)' }}>
@@ -604,9 +615,13 @@ export function LeaderboardPage() {
 
             {/* Achievement Badges */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {selected.focus_verified && (
+              {selected.focus_verified ? (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', border: '1px solid #ff2e44', background: 'rgba(255,46,68,0.12)', fontFamily: 'monospace', fontSize: 11, color: '#fff' }}>
                   <ShieldCheck size={12} color="#ff5d73" /> FOCUS-VERIFIED
+                </span>
+              ) : (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', border: '1px solid rgba(148,163,184,0.34)', background: 'rgba(148,163,184,0.1)', fontFamily: 'monospace', fontSize: 11, color: '#94a8c4' }}>
+                  STANDARD
                 </span>
               )}
               {selected.rank <= 3 && (
