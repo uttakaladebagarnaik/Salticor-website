@@ -1,5 +1,6 @@
 import { runCompiledLanguage, runJavaScriptCode, runPythonCode } from './codeRunner'
 import { runGitCommand } from './virtualGit'
+import { getApiBase } from './api'
 
 export type VFile = {
   type: 'file'
@@ -103,7 +104,7 @@ export const COMMAND_LIST = [
   'help', 'clear', 'pwd', 'ls', 'cd', 'cat', 'head', 'tail', 'grep', 'wc',
   'echo', 'whoami', 'uname', 'date', 'history', 'mkdir', 'touch', 'rm',
   'chmod', 'base64', 'hex', 'rot13', 'sha256', 'node', 'python', 'python3',
-  'gcc', 'g++', 'java', 'git',
+  'gcc', 'g++', 'java', 'git', 'ai', 'ask',
 ]
 
 function normalizePath(cwd: string, raw: string): string {
@@ -189,6 +190,7 @@ async function execSingle(
         '  Crypto:     base64 [-d] <txt>, hex <bytes>, rot13 <txt>, sha256 <txt>',
         '  Run Code:   node <file.js>, python <file.py>, gcc <file.c>, g++ <file.cpp>, java <Main.java>',
         '  Git:        git init, status, add ., commit -m "msg", log, branch, checkout, diff, remote, push',
+        '  AI:         ai <question or task>  (alias: ask)',
         '  Redirect:   cmd file < input.txt   |   cmd1 | cmd2',
       ].join('\n'),
     }
@@ -348,6 +350,23 @@ async function execSingle(
       return { state, output: await sha256Hex((args.join(' ') || stdin || '').trim()) }
     } catch {
       return { state, output: 'sha256: Web Crypto unavailable' }
+    }
+  }
+
+  if (cmd === 'ai' || cmd === 'ask') {
+    const prompt = args.join(' ').trim()
+    if (!prompt) return { state, output: 'usage: ai <question or task>' }
+    try {
+      const apiBase = getApiBase().replace(/\/+$/, '')
+      const res = await fetch(`${apiBase}/api/public/studio-ai`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, terminalContext: `cwd=${state.cwd}` }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { reply?: string }
+      return { state, output: data.reply || 'SALTICOR AI could not respond right now.' }
+    } catch {
+      return { state, output: 'error: could not reach SALTICOR AI service.' }
     }
   }
 

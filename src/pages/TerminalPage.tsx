@@ -15,12 +15,14 @@ import {
   RotateCcw,
   Save,
   Smartphone,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react'
 import { Practice3DShell } from '../components/Practice3DShell'
 import { CyberTerminal, type TerminalLogEntry } from '../components/CyberTerminal'
+import { StudioAiPanel } from '../components/StudioAiPanel'
 import { createInitialTerminalState, type TerminalState } from '../lib/cyberTerminal'
 import {
   buildBundledHtmlPreview,
@@ -38,7 +40,7 @@ import {
 import { runCompiledLanguage, runJavaScriptCode, runPythonCode } from '../lib/codeRunner'
 import { getFileBadge, highlightCode } from '../lib/syntaxHighlight'
 
-type MobilePane = 'files' | 'editor' | 'preview' | 'terminal'
+type MobilePane = 'files' | 'editor' | 'preview' | 'terminal' | 'ai'
 type CreateModalState = { kind: 'file' | 'folder'; parent: string; name: string; err: string } | null
 
 const PROJECTS_ROOT = `${IDE_HOME}/projects`
@@ -77,6 +79,7 @@ export function TerminalPage() {
   const [saveNote, setSaveNote] = useState('')
   const [running, setRunning] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
+  const [showAi, setShowAi] = useState(false)
   const [termCollapsed, setTermCollapsed] = useState(false)
   const [showLabFiles, setShowLabFiles] = useState(false)
   const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('desktop')
@@ -362,9 +365,9 @@ export function TerminalPage() {
 
       {/* Mobile Pane Switcher */}
       <div className="ps-mobile-pane-switch">
-        {(['files', 'editor', 'preview', 'terminal'] as const).map(p => (
+        {(['files', 'editor', 'preview', 'terminal', 'ai'] as const).map(p => (
           <button key={p} type="button" className={`ps-mobile-pane-btn${mobilePane === p ? ' is-current' : ''}`} onClick={() => setMobilePane(p)}>
-            {p[0].toUpperCase() + p.slice(1)}
+            {p === 'ai' ? 'AI' : p[0].toUpperCase() + p.slice(1)}
           </button>
         ))}
       </div>
@@ -373,7 +376,7 @@ export function TerminalPage() {
         style={{
           flex: 1,
           display: 'grid',
-          gridTemplateColumns: showPreview ? '248px minmax(0, 1fr) 360px' : '248px minmax(0, 1fr)',
+          gridTemplateColumns: showPreview || showAi ? '248px minmax(0, 1fr) 360px' : '248px minmax(0, 1fr)',
           minHeight: 'calc(100vh - 104px)',
         }}
         className="ps-studio-grid"
@@ -512,8 +515,26 @@ export function TerminalPage() {
               <button type="button" className="ps-btn ps-btn-primary ps-btn-sm" disabled={running || !currentFile} onClick={() => void handleRunCurrent()}>
                 <Play size={12} /> {running ? 'Running…' : 'Run'}
               </button>
-              <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => setShowPreview(v => !v)}>
+              <button
+                type="button"
+                className="ps-btn ps-btn-secondary ps-btn-sm"
+                onClick={() => {
+                  setShowPreview(v => !v)
+                  if (!showPreview) setShowAi(false)
+                }}
+              >
                 <Eye size={12} /> Preview
+              </button>
+              <button
+                type="button"
+                className="ps-btn ps-btn-secondary ps-btn-sm"
+                style={{ borderColor: showAi ? 'rgba(225,29,72,0.55)' : undefined, color: showAi ? '#f4f4f5' : undefined }}
+                onClick={() => {
+                  setShowAi(v => !v)
+                  if (!showAi) setShowPreview(false)
+                }}
+              >
+                <Sparkles size={12} color="#e11d48" /> AI
               </button>
               <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={handleSave}>
                 <Save size={12} /> Save
@@ -604,27 +625,40 @@ export function TerminalPage() {
           </div>
         </section>
 
-        {/* Right Live Preview Pane */}
-        {showPreview && (
-          <aside className={mobilePane !== 'preview' ? 'ps-hide-mob' : ''} style={{ background: '#0e1014', borderLeft: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', minHeight: 360 }}>
-            <div style={{ padding: '7px 10px', background: '#0c0e12', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-              <span className="ps-mono" style={{ fontSize: 11.5, color: '#a1a1aa' }}>Preview</span>
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={() => setPreviewRev(r => r + 1)} title="Refresh preview"><RefreshCw size={12} /></button>
-                <button type="button" className="ps-ghost-btn" style={{ height: 26, color: previewMode === 'desktop' ? '#f4f4f5' : '#71717a' }} onClick={() => setPreviewMode('desktop')} title="Desktop width"><Monitor size={12} /></button>
-                <button type="button" className="ps-ghost-btn" style={{ height: 26, color: previewMode === 'mobile' ? '#f4f4f5' : '#71717a' }} onClick={() => setPreviewMode('mobile')} title="Mobile width"><Smartphone size={12} /></button>
-                <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={openPreviewNewTab} title="Open in new tab"><ExternalLink size={12} /></button>
-              </div>
-            </div>
-            <div style={{ flex: 1, display: 'grid', placeItems: 'center', background: '#09090b', padding: previewMode === 'mobile' ? 12 : 0 }}>
-              <iframe
-                key={previewRev}
-                title="SALTICOR Studio Live Preview"
-                sandbox="allow-scripts"
-                srcDoc={previewDoc}
-                style={{ width: previewMode === 'mobile' ? 360 : '100%', maxWidth: '100%', height: '100%', minHeight: 360, border: previewMode === 'mobile' ? '1px solid rgba(255,255,255,0.12)' : 'none', borderRadius: previewMode === 'mobile' ? 12 : 0, background: '#ffffff' }}
+        {/* Right Live Preview OR AI Assistant Pane */}
+        {(showPreview || showAi || mobilePane === 'ai') && (
+          <aside className={mobilePane !== 'preview' && mobilePane !== 'ai' ? 'ps-hide-mob' : ''} style={{ background: '#0e1014', borderLeft: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', minHeight: 360 }}>
+            {showAi || mobilePane === 'ai' ? (
+              <StudioAiPanel
+                filePath={currentFile}
+                codeContext={currentContent}
+                onInsertCode={code => {
+                  if (!currentFile) return
+                  updateCurrentContent(code)
+                }}
               />
-            </div>
+            ) : (
+              <>
+                <div style={{ padding: '7px 10px', background: '#0c0e12', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <span className="ps-mono" style={{ fontSize: 11.5, color: '#a1a1aa' }}>Preview</span>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={() => setPreviewRev(r => r + 1)} title="Refresh preview"><RefreshCw size={12} /></button>
+                    <button type="button" className="ps-ghost-btn" style={{ height: 26, color: previewMode === 'desktop' ? '#f4f4f5' : '#71717a' }} onClick={() => setPreviewMode('desktop')} title="Desktop width"><Monitor size={12} /></button>
+                    <button type="button" className="ps-ghost-btn" style={{ height: 26, color: previewMode === 'mobile' ? '#f4f4f5' : '#71717a' }} onClick={() => setPreviewMode('mobile')} title="Mobile width"><Smartphone size={12} /></button>
+                    <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={openPreviewNewTab} title="Open in new tab"><ExternalLink size={12} /></button>
+                  </div>
+                </div>
+                <div style={{ flex: 1, display: 'grid', placeItems: 'center', background: '#09090b', padding: previewMode === 'mobile' ? 12 : 0 }}>
+                  <iframe
+                    key={previewRev}
+                    title="SALTICOR Studio Live Preview"
+                    sandbox="allow-scripts"
+                    srcDoc={previewDoc}
+                    style={{ width: previewMode === 'mobile' ? 360 : '100%', maxWidth: '100%', height: '100%', minHeight: 360, border: previewMode === 'mobile' ? '1px solid rgba(255,255,255,0.12)' : 'none', borderRadius: previewMode === 'mobile' ? 12 : 0, background: '#ffffff' }}
+                  />
+                </div>
+              </>
+            )}
           </aside>
         )}
       </div>
