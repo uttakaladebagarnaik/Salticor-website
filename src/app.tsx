@@ -29,6 +29,7 @@ const VerifyLearnerPage = lazy(() => import('./pages/VerifyLearnerPage').then(m 
 const LearnerExamPage = lazy(() => import('./pages/LearnerExamPage').then(m => ({ default: m.LearnerExamPage })))
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then(m => ({ default: m.LeaderboardPage })))
 const PracticePage = lazy(() => import('./pages/PracticePage').then(m => ({ default: m.PracticePage })))
+const CtfPage = lazy(() => import('./pages/CtfPage').then(m => ({ default: m.CtfPage })))
 import { useAuth } from './auth'
 import { configured, supabase } from './supabase'
 import { foundingMembers, type PublicMember } from './data/members'
@@ -53,6 +54,7 @@ const navItems = [
   ['Achievements', '/achievements'],
   ['Leaderboard', '/leaderboard'],
   ['Practice', '/practice'],
+  ['CTF Arena', '/ctf'],
   ['Events', '/events'],
   ['Contact', '/contact'],
 ] as const
@@ -86,6 +88,7 @@ function Header() {
               More <ChevronDown size={13} />
             </button>
             <div className="nav-popover">
+              <Link to="/ctf">CTF Arena</Link>
               <Link to="/leadership">Leadership</Link>
               <Link to="/events">Events & Workshops</Link>
               <Link to="/verify">Verify Member ID</Link>
@@ -1786,6 +1789,7 @@ export default function App() {
         <Route path="/learner-exam" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
         <Route path="/leaderboard" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading leaderboard…</div></div>}><LeaderboardPage /></Suspense>} />
         <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arena…</div></div>}><PracticePage /></Suspense>} />
+        <Route path="/ctf" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading CTF arena…</div></div>}><CtfPage /></Suspense>} />
         <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/login" element={<LoginPage />} />
