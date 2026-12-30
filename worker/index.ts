@@ -124,7 +124,7 @@ const SECURITY_HEADERS = (allowedOrigin: string | null) => ({
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+  'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=(), payment=()',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
 })
 
@@ -257,12 +257,32 @@ async function sendResendEmail(
 }
 
 const GEMINI_FLASH_CANDIDATES = [
-  'gemini-2.0-flash',
   'gemini-2.5-flash',
   'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
   'gemini-2.0-flash-lite',
-  'gemini-1.5-flash',
 ] as const
+
+async function discoverFlashModel(apiKey: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`)
+    if (!res.ok) return null
+    const data = (await res.json().catch(() => ({}))) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>
+    }
+    const found = (data.models ?? []).find(
+      m =>
+        typeof m.name === 'string' &&
+        /flash/i.test(m.name) &&
+        !/image|tts|audio|live|thinking/i.test(m.name) &&
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent'),
+    )
+    return found?.name ? found.name.replace(/^models\//, '') : null
+  } catch {
+    return null
+  }
+}
 
 function extractCvKeywords(cvText: string): string[] {
   const raw = cvText.match(/\b(React|Python|Java|JavaScript|TypeScript|Node|Express|MongoDB|PostgreSQL|MySQL|SQL|Linux|Cybersecurity|Docker|Git|GitHub|C\+\+|AWS|Cloud|HTML|CSS|Machine Learning|Django|Flask|Next\.?js|FastAPI|Kubernetes|Flutter|Android|API|JWT|Firewall|SIEM|Networking)\b/gi) ?? []
@@ -2963,12 +2983,12 @@ Instructions:
           ].filter(Boolean).join('\n\n')
 
       let lastStatus = 0
-      let lastReason = ''
-      for (const model of GEMINI_FLASH_CANDIDATES) {
+      const attemptReasons: string[] = []
+      const tryInterviewModel = async (model: string): Promise<string | null> => {
         const ctrl = new AbortController()
         const timer = setTimeout(() => ctrl.abort(), 12000)
         try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY.trim())}`
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY!.trim())}`
           const aiRes = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2978,48 +2998,78 @@ Instructions:
           if (aiRes.ok) {
             const data = (await aiRes.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
             const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? ''
-            if (reply) {
-              return json(
-                {
-                  ok: true,
-                  model,
-                  fallback: false,
-                  references_cv: !isEndCall && (turnIndex === 0 ? Boolean(cvText.trim()) : detectsCvReference(reply, cvText)),
-                  reply,
-                },
-                200,
-                origin,
-              )
-            }
-            lastReason = 'empty_candidate'
+            if (reply) return reply
+            attemptReasons.push(`${model}:empty`)
             console.error(`[pro/mock-interview] ${model} returned empty candidate`)
           } else {
             lastStatus = aiRes.status
             const errTxt = (await aiRes.text().catch(() => '')).slice(0, 220)
-            lastReason = `http_${aiRes.status}`
+            attemptReasons.push(`${model}:${aiRes.status}`)
             console.error(`[pro/mock-interview] ${model} failed (${aiRes.status}): ${errTxt}`)
           }
-          if (aiRes.status === 400 || aiRes.status === 403) break
+          if (aiRes.status === 400 || aiRes.status === 403) return '__ABORT__'
         } catch (err) {
-          lastReason = err instanceof Error ? err.name : 'fetch_error'
-          console.error(`[pro/mock-interview] ${model} exception: ${lastReason}`)
+          const name = err instanceof Error ? err.name : 'fetch_error'
+          attemptReasons.push(`${model}:${name}`)
+          console.error(`[pro/mock-interview] ${model} exception: ${name}`)
         } finally {
           clearTimeout(timer)
         }
+        return null
       }
+
+      for (const model of GEMINI_FLASH_CANDIDATES) {
+        const reply = await tryInterviewModel(model)
+        if (reply === '__ABORT__') break
+        if (reply) {
+          return json(
+            {
+              ok: true,
+              model,
+              fallback: false,
+              references_cv: !isEndCall && (turnIndex === 0 ? Boolean(cvText.trim()) : detectsCvReference(reply, cvText)),
+              reply,
+            },
+            200,
+            origin,
+          )
+        }
+      }
+
+      // Dynamic discovery fallback if every hardcoded candidate returned 404
+      if (attemptReasons.every(r => r.endsWith(':404'))) {
+        const liveModel = await discoverFlashModel(env.GEMINI_API_KEY)
+        if (liveModel) {
+          const reply = await tryInterviewModel(liveModel)
+          if (reply && reply !== '__ABORT__') {
+            return json(
+              {
+                ok: true,
+                model: liveModel,
+                fallback: false,
+                references_cv: !isEndCall && (turnIndex === 0 ? Boolean(cvText.trim()) : detectsCvReference(reply, cvText)),
+                reply,
+              },
+              200,
+              origin,
+            )
+          }
+        }
+      }
+
       const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall)
-      const safeStatus =
-        lastReason === 'http_429'
-          ? 'Rate limited'
-          : lastReason === 'http_404'
-          ? 'Model unavailable'
-          : lastReason === 'http_401' || lastReason === 'http_403'
-          ? 'Key rejected'
-          : lastReason === 'http_503'
-          ? 'Model overloaded'
-          : lastReason
-          ? `Upstream error (${lastReason})`
-          : 'Upstream unavailable'
+      const has = (code: string) => attemptReasons.some(r => r.endsWith(`:${code}`))
+      const safeStatus = has('429')
+        ? 'Rate limited'
+        : has('401') || has('403')
+        ? 'Key rejected'
+        : has('503')
+        ? 'Model overloaded'
+        : has('404')
+        ? 'Model unavailable'
+        : lastStatus
+        ? `Upstream error (${lastStatus})`
+        : 'Upstream unavailable'
       return json(
         {
           ok: true,

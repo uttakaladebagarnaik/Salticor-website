@@ -130,6 +130,7 @@ export function InterviewRoom({
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [isListening, setIsListening] = useState(false)
   const [micBlocked, setMicBlocked] = useState(false)
+  const [micErrReason, setMicErrReason] = useState('')
   const [showMicHelp, setShowMicHelp] = useState(false)
   const [isReviewingCv, setIsReviewingCv] = useState(false)
   const [lastAiText, setLastAiText] = useState('')
@@ -417,8 +418,21 @@ export function InterviewRoom({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       audioStreamRef.current = stream
+      setMicErrReason('')
       startMicAnalyser(stream)
-    } catch {
+    } catch (err) {
+      const name = err instanceof Error ? err.name : 'UnknownError'
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error(`[InterviewRoom] Mic getUserMedia failed: ${name} — ${msg}`)
+      const friendly =
+        name === 'NotFoundError' || name === 'DevicesNotFoundError'
+          ? 'No microphone found on this device'
+          : name === 'NotReadableError'
+          ? 'Microphone is busy in another app'
+          : /permissions policy|feature policy/i.test(msg)
+          ? 'Blocked by site policy (Permissions-Policy header)'
+          : `Permission denied (${name})`
+      setMicErrReason(friendly)
       setMicBlocked(true)
       setShowMicHelp(true)
       return
@@ -808,6 +822,11 @@ export function InterviewRoom({
             </button>
           </div>
           <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: '#3f3f46' }}>
+            {micErrReason && (
+              <span style={{ display: 'block', marginBottom: 6, fontWeight: 700, color: '#be123c' }}>
+                Reason: {micErrReason}
+              </span>
+            )}
             Chrome/Browser blocked your mic. Click the <strong>Tune / Lock icon</strong> in the address bar →{' '}
             <strong>Site settings</strong> → <strong>Microphone: Allow</strong> → <strong>Retry Mic</strong>.
           </p>
