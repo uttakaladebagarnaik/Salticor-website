@@ -259,9 +259,9 @@ export function LearnerManager() {
       setErrorMsg(`Could not issue QR verification token: ${error.message}`)
       return null
     }
-    const token = (data as { verification_token?: string } | null)?.verification_token
-    if (!token) {
-      setErrorMsg('No verification token was returned by the server.')
+    const token = ((data as { verification_token?: string } | null)?.verification_token ?? '').trim().toLowerCase()
+    if (!/^[0-9a-f]{64}$/.test(token)) {
+      setErrorMsg('Server did not return a valid 64-character hex verification token. Please click Rotate QR and verify migrations are applied.')
       return null
     }
     setIssuedTokens(prev => ({ ...prev, [learner.learner_id]: token }))

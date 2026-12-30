@@ -51,10 +51,16 @@ export function VerifyLearnerPage() {
         setLoading(false)
         return
       }
-      const cleanToken = learnerId.trim().toLowerCase()
+      let decoded = learnerId
+      try {
+        decoded = decodeURIComponent(learnerId)
+      } catch {
+        decoded = learnerId
+      }
+      const cleanToken = decoded.trim().toLowerCase()
       if (!/^[0-9a-f]{64}$/.test(cleanToken)) {
         setErrorMsg(
-          'This QR code is either a sample preview or uses an older format. Click "Rotate QR" inside Admin → Learners to issue a fresh verifiable QR code.',
+          'This QR code is either a sample preview or uses an older format. Click "Rotate QR" inside Admin → Learners and re-download the PDF to issue a fresh verifiable QR code.',
         )
         setLoading(false)
         return
