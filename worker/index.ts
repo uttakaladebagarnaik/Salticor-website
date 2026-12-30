@@ -299,8 +299,16 @@ function detectsCvReference(reply: string, cvText: string): boolean {
   return kws.some(k => hay.includes(k))
 }
 
-const REPEAT_INTENT_RE = /\b(repeat|say that again|pardon|come again|didn't hear|did not hear|could not hear|samajh nahi aaya|dobara bolo|once more|again please)\b/i
+const REPEAT_PHRASE_RE = /^(?:please\s+)?(?:repeat(?:\s+(?:that|the\s+question|it|again))?|say\s+that\s+again|pardon(?:\s+me)?|come\s+again|didn'?t\s+hear(?:\s+(?:that|you))?|did\s+not\s+hear(?:\s+(?:that|you))?|could\s+not\s+hear|samajh\s+nahi\s+aaya|dobara\s+bolo|once\s+more|again\s+please)[?.!\s]*$/i
 const CLARIFY_INTENT_RE = /\b(rephrase|explain|in simple|simpler|simple words|what do you mean|clarify|meaning of)\b/i
+
+function isRepeatIntent(raw: string): boolean {
+  const clean = raw.trim().replace(/\s+/g, ' ')
+  if (!clean) return false
+  const words = clean.split(' ').filter(Boolean)
+  if (words.length >= 12) return false
+  return REPEAT_PHRASE_RE.test(clean)
+}
 
 function findLastAssistantQuestion(history: Array<{ role?: string; content?: string }>): string {
   for (let i = history.length - 1; i >= 0; i--) {
@@ -311,12 +319,21 @@ function findLastAssistantQuestion(history: Array<{ role?: string; content?: str
   return ''
 }
 
-function buildSmartHrFallback(role: string, diff: string, cvText: string, turnIndex: number, isEndCall: boolean, candidateMsg = '', lastAiQ = ''): { reply: string; referencesCv: boolean; isRepeat?: boolean } {
+function buildSmartHrFallback(
+  role: string,
+  diff: string,
+  cvText: string,
+  turnIndex: number,
+  isEndCall: boolean,
+  candidateMsg = '',
+  lastAiQ = '',
+  history: Array<{ role?: string; content?: string }> = [],
+): { reply: string; referencesCv: boolean; isRepeat?: boolean } {
   const cvSnippet = cvText.trim().slice(0, 140).replace(/\s+/g, ' ')
   const kws = extractCvKeywords(cvText)
   const topSkill = kws[0] ?? (role.toLowerCase().includes('python') ? 'Python' : role.toLowerCase().includes('cyber') ? 'networking security' : 'your core stack')
 
-  if (!isEndCall && lastAiQ && REPEAT_INTENT_RE.test(candidateMsg)) {
+  if (!isEndCall && lastAiQ && isRepeatIntent(candidateMsg)) {
     return {
       reply: `Sure, no problem! Let me repeat that for you. ${lastAiQ}`,
       referencesCv: false,
@@ -339,31 +356,60 @@ function buildSmartHrFallback(role: string, diff: string, cvText: string, turnIn
     }
   }
 
-  const turns = [
+  const pool = [
     {
+      key: 'project_intro',
       reply: cvSnippet
         ? `Hi, lovely to meet you! I just looked over your CV and loved seeing your work with ${topSkill}. Could you walk me through the project you are most proud of and what part you personally built?`
         : `Hi, lovely to meet you! Thanks for joining this ${diff} ${role} call. To start off, tell me about one project you built recently and what problem it solved.`,
       referencesCv: Boolean(cvSnippet),
     },
     {
+      key: 'bug_debug',
       reply: `That sounds really interesting, thank you for sharing that clearly. Staying on ${topSkill}, what was the trickiest bug or challenge you hit there, and how did you debug it?`,
       referencesCv: kws.length > 0,
     },
     {
+      key: 'team_handoff',
       reply: `Good thinking — I like how you broke that down. If a new teammate joined your project tomorrow, how would you make sure your code and setup are easy for them to follow?`,
       referencesCv: false,
     },
     {
+      key: 'growth_90d',
       reply: `Fair point! Looking at what you have learned so far, which single ${role} concept do you want to get noticeably stronger at in the next 90 days?`,
       referencesCv: false,
     },
     {
-      reply: `That wraps up our quick chat — you handled that really well. Do you have one final highlight from your experience that you want the hiring team to remember?`,
+      key: 'final_highlight',
+      reply: `You handled that really well. What is one final achievement or learning from your experience that you want the hiring team to remember?`,
+      referencesCv: false,
+    },
+    {
+      key: 'scale_tradeoff',
+      reply: `Nice perspective! If your project suddenly saw ten times more users next week, what is the very first thing you would improve?`,
       referencesCv: false,
     },
   ]
-  return turns[Math.min(turnIndex, turns.length - 1)]
+
+  const askedTexts = history
+    .filter(h => h?.role === 'assistant' && typeof h.content === 'string')
+    .map(h => String(h.content).toLowerCase())
+
+  const isAlreadyAsked = (candidateReply: string) => {
+    const qTail = candidateReply.toLowerCase().slice(-42)
+    return askedTexts.some(prev => prev.includes(qTail))
+  }
+
+  for (let offset = 0; offset < pool.length; offset++) {
+    const item = pool[(turnIndex + offset) % pool.length]
+    if (!isAlreadyAsked(item.reply)) {
+      return { reply: item.reply, referencesCv: item.referencesCv }
+    }
+  }
+  return {
+    reply: `Thanks for walking me through that! Tell me what excites you most about building software as a ${diff} ${role}.`,
+    referencesCv: false,
+  }
 }
 
 async function callGeminiJson(
@@ -2974,7 +3020,7 @@ Instructions:
         .join('\n')
 
       const lastAiQ = findLastAssistantQuestion(historyArr)
-      if (!isEndCall && lastAiQ && REPEAT_INTENT_RE.test(message)) {
+      if (!isEndCall && lastAiQ && isRepeatIntent(message)) {
         return json(
           {
             ok: true,
@@ -2990,7 +3036,7 @@ Instructions:
 
       if (!env.GEMINI_API_KEY?.trim()) {
         console.error('[pro/mock-interview] Missing GEMINI_API_KEY; serving smart HR fallback')
-        const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall, message, lastAiQ)
+        const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall, message, lastAiQ, historyArr)
         return json(
           {
             ok: true,
@@ -3016,11 +3062,11 @@ Instructions:
         : [
             `You are Ananya Rao, a warm, realistic Indian tech HR interviewer speaking live on a video call for a ${diff} ${role} role.`,
             'Rules:',
-            '1. Reply in 2 to 3 short, natural spoken sentences MAX. Zero markdown, zero asterisks, zero bullet lists.',
-            '2. Always briefly acknowledge what the candidate actually just said before asking the next question.',
-            '3. Ask exactly ONE clear question at a time.',
+            '1. Never repeat a question you already asked in history.',
+            '2. Warmly react to what the candidate just said in 1 sentence, then ask 1 natural follow-up question tied to their CV or last answer.',
+            '3. Keep the full reply concise (2 short natural spoken sentences max). Zero markdown, zero asterisks, zero bullet lists.',
             cvText
-              ? `4. Base your questions on the candidate CV below (their specific projects, skills, internships, or education) instead of random generic trivia:\n${cvText}`
+              ? `4. Candidate CV:\n${cvText}`
               : '4. Ask a practical, beginner-friendly role question.',
             hist ? `Conversation so far:\n${hist}` : '',
             `Candidate just said: ${message}`,
@@ -3107,7 +3153,7 @@ Instructions:
         }
       }
 
-      const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall, message, lastAiQ)
+      const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall, message, lastAiQ, historyArr)
       const has = (code: string) => attemptReasons.some(r => r.endsWith(`:${code}`))
       const safeStatus = has('429')
         ? 'Rate limited'

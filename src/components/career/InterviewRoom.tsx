@@ -47,7 +47,28 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecInstance) | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
 }
 
-const REPEAT_INTENT_RE = /\b(repeat|say that again|pardon|come again|didn't hear|did not hear|could not hear|samajh nahi aaya|dobara bolo|once more|again please)\b/i
+const REPEAT_PHRASE_RE = /^(?:please\s+)?(?:repeat(?:\s+(?:that|the\s+question|it|again))?|say\s+that\s+again|pardon(?:\s+me)?|come\s+again|didn'?t\s+hear(?:\s+(?:that|you))?|did\s+not\s+hear(?:\s+(?:that|you))?|could\s+not\s+hear|samajh\s+nahi\s+aaya|dobara\s+bolo|once\s+more|again\s+please)[?.!\s]*$/i
+
+function isRepeatIntent(raw: string): boolean {
+  const clean = raw.trim().replace(/\s+/g, ' ')
+  if (!clean) return false
+  const words = clean.split(' ').filter(Boolean)
+  if (words.length >= 12) return false
+  return REPEAT_PHRASE_RE.test(clean)
+}
+
+function isLikelyEcho(candidate: string, assistantText: string): boolean {
+  const cWords = candidate.toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter(Boolean)
+  if (cWords.length < 2) return true
+  if (!assistantText.trim()) return false
+  const aSet = new Set(assistantText.toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter(Boolean))
+  if (!aSet.size) return false
+  let overlap = 0
+  for (const w of cWords) {
+    if (aSet.has(w)) overlap++
+  }
+  return overlap / cWords.length > 0.6
+}
 
 function isLegacyRoboticVoice(v: SpeechSynthesisVoice): boolean {
   return /\b(microsoft zira|microsoft david|microsoft mark|desktop)\b/i.test(v.name)
@@ -145,6 +166,7 @@ export function InterviewRoom({
   const [fallbackStatus, setFallbackStatus] = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [autoSend, setAutoSend] = useState(true)
+  const [autoSendCountdown, setAutoSendCountdown] = useState<number | null>(null)
   const [callSeconds, setCallSeconds] = useState(0)
   const [micLevels, setMicLevels] = useState<number[]>([3, 3, 3, 3, 3])
 
@@ -167,6 +189,10 @@ export function InterviewRoom({
   const wantMicRef = useRef(false)
   const userMicIntentRef = useRef(false)
   const autoSendTimerRef = useRef<number | null>(null)
+  const countdownTimerRef = useRef<number | null>(null)
+  const echoResumeTimerRef = useRef<number | null>(null)
+  const lastSpokenMessageIdRef = useRef<string>('')
+  const lastAiTextRef = useRef('')
   const answerDraftRef = useRef('')
   const interimDraftRef = useRef('')
   const speechSeqRef = useRef(0)
@@ -327,9 +353,18 @@ export function InterviewRoom({
       window.clearTimeout(autoSendTimerRef.current)
       autoSendTimerRef.current = null
     }
+    if (countdownTimerRef.current) {
+      window.clearInterval(countdownTimerRef.current)
+      countdownTimerRef.current = null
+    }
+    setAutoSendCountdown(null)
   }
 
   const pauseRecOnly = () => {
+    if (echoResumeTimerRef.current) {
+      window.clearTimeout(echoResumeTimerRef.current)
+      echoResumeTimerRef.current = null
+    }
     wantMicRef.current = false
     setIsListening(false)
     setInterimText('')
@@ -353,10 +388,15 @@ export function InterviewRoom({
   }, [answerInput])
 
   useEffect(() => {
+    lastAiTextRef.current = lastAiText
+  }, [lastAiText])
+
+  useEffect(() => {
     return () => {
       wantMicRef.current = false
       userMicIntentRef.current = false
       clearAutoSendTimer()
+      if (echoResumeTimerRef.current) window.clearTimeout(echoResumeTimerRef.current)
       stopCamera()
       stopMicAnalyser()
       try {
@@ -376,46 +416,43 @@ export function InterviewRoom({
     reviewTimerRef.current = window.setTimeout(() => setIsReviewingCv(false), 2400)
   }
 
-  const speakText = (raw: string) => {
+  const speakText = (raw: string, messageId?: string, forceRepeat = false) => {
     if (speakerMuted || typeof window === 'undefined' || !('speechSynthesis' in window)) return
     const clean = cleanSpeechText(raw)
     if (!clean) return
+    if (!forceRepeat && messageId && lastSpokenMessageIdRef.current === messageId) return
+    if (messageId) lastSpokenMessageIdRef.current = messageId
+
     // Pause recognition while Ananya speaks to prevent echo/feedback
     pauseRecOnly()
     const seq = ++speechSeqRef.current
     try {
       window.speechSynthesis.cancel()
-      const parts = clean.match(/[^.!?]+[.!?]*/g)?.map(s => s.trim()).filter(Boolean) ?? [clean]
       const chosen = voices.find(v => v.voiceURI === selectedVoiceUri) ?? voices[0]
-
-      const speakPart = (idx: number) => {
+      // One smooth natural utterance (rate: 1.0, pitch: 1.0)
+      const utter = new SpeechSynthesisUtterance(clean)
+      if (chosen) utter.voice = chosen
+      utter.rate = 1.0
+      utter.pitch = 1.0
+      utter.onstart = () => setIsSpeaking(true)
+      utter.onend = () => {
         if (seq !== speechSeqRef.current) return
-        if (idx >= parts.length) {
-          setIsSpeaking(false)
-          // Auto-resume listening if the user left Mic ON
-          if (userMicIntentRef.current && audioStreamRef.current && getSpeechRecognitionCtor()) {
+        setIsSpeaking(false)
+        // 650ms echo guard before resuming SpeechRecognition; clear stale buffers
+        if (userMicIntentRef.current && audioStreamRef.current && getSpeechRecognitionCtor()) {
+          echoResumeTimerRef.current = window.setTimeout(() => {
+            if (seq !== speechSeqRef.current || !userMicIntentRef.current) return
+            setAnswerInput('')
+            answerDraftRef.current = ''
+            setInterimText('')
+            interimDraftRef.current = ''
             wantMicRef.current = true
             startRecInstance()
-          }
-          return
+          }, 650)
         }
-        const utter = new SpeechSynthesisUtterance(parts[idx])
-        if (chosen) utter.voice = chosen
-        utter.rate = 0.96
-        utter.pitch = 1.02
-        utter.onstart = () => setIsSpeaking(true)
-        utter.onend = () => {
-          if (seq !== speechSeqRef.current) return
-          if (idx + 1 < parts.length) {
-            window.setTimeout(() => speakPart(idx + 1), 170)
-          } else {
-            speakPart(idx + 1)
-          }
-        }
-        utter.onerror = () => setIsSpeaking(false)
-        window.speechSynthesis.speak(utter)
       }
-      speakPart(0)
+      utter.onerror = () => setIsSpeaking(false)
+      window.speechSynthesis.speak(utter)
     } catch {
       setIsSpeaking(false)
     }
@@ -424,12 +461,23 @@ export function InterviewRoom({
   const scheduleAutoSend = () => {
     if (!autoSend) return
     clearAutoSendTimer()
+    setAutoSendCountdown(2)
+    countdownTimerRef.current = window.setInterval(() => {
+      setAutoSendCountdown(prev => (prev && prev > 1 ? prev - 1 : 0))
+    }, 1000)
     autoSendTimerRef.current = window.setTimeout(() => {
       const combined = `${answerDraftRef.current} ${interimDraftRef.current}`.trim()
-      if (combined && wantMicRef.current) {
-        void sendTurn(combined)
+      clearAutoSendTimer()
+      if (!combined || !wantMicRef.current) return
+      if (isLikelyEcho(combined, lastAiTextRef.current)) {
+        setAnswerInput('')
+        answerDraftRef.current = ''
+        setInterimText('')
+        interimDraftRef.current = ''
+        return
       }
-    }, 2200)
+      void sendTurn(combined)
+    }, 2500)
   }
 
   const startRecInstance = () => {
@@ -584,7 +632,7 @@ export function InterviewRoom({
     stopMic(action === 'end_call')
 
     // Fast-path Repeat intent without advancing the interview turn counter
-    if (!isStart && action !== 'end_call' && lastAiText && REPEAT_INTENT_RE.test(msg)) {
+    if (!isStart && action !== 'end_call' && lastAiText && isRepeatIntent(msg)) {
       const repeatReply = `Sure, no problem! Let me repeat that for you. ${lastAiText}`
       setAnswerInput('')
       answerDraftRef.current = ''
@@ -594,7 +642,7 @@ export function InterviewRoom({
         { role: 'user', content: msg },
         { role: 'assistant', content: repeatReply },
       ])
-      speakText(repeatReply)
+      speakText(repeatReply, `repeat-${Date.now()}`, true)
       return
     }
 
@@ -637,15 +685,16 @@ export function InterviewRoom({
         setDrawerOpen(false)
         setScorecard(reply)
         setStep('scorecard')
-        speakText(reply)
+        speakText(reply, `scorecard-${Date.now()}`)
       } else {
+        const msgId = `ai-${nextTurns.length}-${reply.slice(0, 24)}`
         setTurns(prev => (isStart ? [{ role: 'assistant', content: reply }] : [...prev, { role: 'assistant', content: reply }]))
         setLastAiText(reply)
         if (d.references_cv || isStart) {
           triggerBriefCvLook()
-          window.setTimeout(() => speakText(reply), 700)
+          window.setTimeout(() => speakText(reply, msgId), 650)
         } else {
-          speakText(reply)
+          speakText(reply, msgId)
         }
       }
     } catch {
@@ -896,29 +945,50 @@ export function InterviewRoom({
         {/* Right Controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {voices.length > 0 && (
-            <select
-              aria-label="Select HR Voice"
-              value={selectedVoiceUri}
-              onChange={e => {
-                userPickedVoiceRef.current = true
-                setSelectedVoiceUri(e.target.value)
-              }}
-              style={{
-                maxWidth: 170,
-                padding: '5px 9px',
-                borderRadius: 999,
-                background: 'rgba(255,255,255,0.1)',
-                color: '#fff',
-                border: '1px solid rgba(255,255,255,0.2)',
-                fontSize: 11.5,
-              }}
-            >
-              {voices.map(v => (
-                <option key={v.voiceURI} value={v.voiceURI} style={{ color: '#18181b' }}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <select
+                aria-label="Select HR Voice"
+                title="Best Indian voice: Edge -> Neerja Online (Natural)"
+                value={selectedVoiceUri}
+                onChange={e => {
+                  userPickedVoiceRef.current = true
+                  setSelectedVoiceUri(e.target.value)
+                }}
+                style={{
+                  maxWidth: 165,
+                  padding: '5px 9px',
+                  borderRadius: 999,
+                  background: 'rgba(255,255,255,0.1)',
+                  color: '#fff',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  fontSize: 11.5,
+                }}
+              >
+                {voices.map(v => (
+                  <option key={v.voiceURI} value={v.voiceURI} style={{ color: '#18181b' }}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => speakText('Hi, I am Ananya Rao. Nice to meet you today!', undefined, true)}
+                title="Best Indian voice: Edge -> Neerja Online (Natural)"
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 999,
+                  background: 'rgba(255,255,255,0.12)',
+                  color: '#fff',
+                  border: '1px solid rgba(255,255,255,0.22)',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Voice Test
+              </button>
+            </div>
           )}
           <span className="ch-badge ch-badge-lock" style={{ fontSize: 10.5 }}>
             <Lock size={10} /> Device-only CV
@@ -1030,6 +1100,18 @@ export function InterviewRoom({
 
       {/* Bottom Floating Call Dock + Single-Line Composer */}
       <div className="ch-call-bottom">
+        {autoSendCountdown !== null && autoSendCountdown > 0 && (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, padding: '4px 12px', borderRadius: 999, background: 'rgba(236,72,153,0.24)', border: '1px solid rgba(236,72,153,0.45)', fontSize: 12, fontWeight: 700, color: '#fff' }}>
+            <span>Sending in {autoSendCountdown}s…</span>
+            <button
+              type="button"
+              onClick={clearAutoSendTimer}
+              style={{ border: 'none', background: 'rgba(255,255,255,0.2)', color: '#fff', borderRadius: 999, padding: '2px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
         <form
           className="ch-call-composer"
           onSubmit={e => {
@@ -1085,7 +1167,7 @@ export function InterviewRoom({
             {speakerMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
             {speakerMuted ? 'Muted' : 'Speaker'}
           </button>
-          <button type="button" className="ch-dock-btn" disabled={!lastAiText} onClick={() => speakText(lastAiText)} title="Repeat last question">
+          <button type="button" className="ch-dock-btn" disabled={!lastAiText} onClick={() => speakText(lastAiText, undefined, true)} title="Repeat last question">
             <RotateCcw size={15} /> Repeat
           </button>
           <button type="button" className={`ch-dock-btn${drawerOpen ? ' is-on' : ''}`} onClick={() => setDrawerOpen(v => !v)} title="Toggle Transcript Drawer">
