@@ -71,12 +71,12 @@ function FileTypeDot({ path }: { path: string }) {
 export function TerminalPage() {
   const [liteMode, setLiteMode] = useState(false)
   const [workspace, setWorkspace] = useState<TerminalState>(() => loadIdeWorkspace(createInitialTerminalState()))
-  const [openTabs, setOpenTabs] = useState<string[]>([`${PROJECTS_ROOT}/hello-web/index.html`])
-  const [currentFile, setCurrentFile] = useState<string>(`${PROJECTS_ROOT}/hello-web/index.html`)
+  const [openTabs, setOpenTabs] = useState<string[]>([])
+  const [currentFile, setCurrentFile] = useState<string>('')
   const [dirtyFiles, setDirtyFiles] = useState<Record<string, boolean>>({})
   const [saveNote, setSaveNote] = useState('')
   const [running, setRunning] = useState(false)
-  const [showPreview, setShowPreview] = useState(true)
+  const [showPreview, setShowPreview] = useState(false)
   const [termCollapsed, setTermCollapsed] = useState(false)
   const [showLabFiles, setShowLabFiles] = useState(false)
   const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('desktop')
@@ -527,48 +527,66 @@ export function TerminalPage() {
             </div>
           </div>
 
-          {/* Synced Syntax-Highlighted Overlay Editor */}
+          {/* Synced Syntax-Highlighted Overlay Editor OR Clean Empty Placeholder */}
           <div className={mobilePane === 'terminal' ? 'ps-hide-mob' : ''} style={{ flex: 1, display: 'flex', minHeight: 240, background: '#111318', overflow: 'hidden' }}>
-            <pre
-              ref={linePreRef}
-              aria-hidden="true"
-              className="ps-mono"
-              style={{
-                margin: 0,
-                padding: '14px 10px 14px 12px',
-                background: '#0c0e12',
-                borderRight: '1px solid rgba(255,255,255,0.06)',
-                color: '#52525b',
-                fontSize: 13,
-                lineHeight: 1.65,
-                textAlign: 'right',
-                userSelect: 'none',
-                overflow: 'hidden',
-                minWidth: 40,
-              }}
-            >
-              {Array.from({ length: lineCount }, (_, i) => i + 1).join('\n')}
-            </pre>
+            {!currentFile || !fileNode || fileNode.type !== 'file' ? (
+              <div style={{ flex: 1, display: 'grid', placeItems: 'center', padding: 24, textAlign: 'center', color: '#71717a', fontSize: 13.5 }}>
+                <div style={{ display: 'grid', gap: 10, justifyItems: 'center' }}>
+                  <span>Select a file or click + File inside your folder to start coding</span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => openCreateModal('file')}>
+                      <FilePlus2 size={13} /> New File
+                    </button>
+                    <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => openCreateModal('folder')}>
+                      <FolderPlus size={13} /> New Folder
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <pre
+                  ref={linePreRef}
+                  aria-hidden="true"
+                  className="ps-mono"
+                  style={{
+                    margin: 0,
+                    padding: '14px 10px 14px 12px',
+                    background: '#0c0e12',
+                    borderRight: '1px solid rgba(255,255,255,0.06)',
+                    color: '#52525b',
+                    fontSize: 13,
+                    lineHeight: 1.65,
+                    textAlign: 'right',
+                    userSelect: 'none',
+                    overflow: 'hidden',
+                    minWidth: 40,
+                  }}
+                >
+                  {Array.from({ length: lineCount }, (_, i) => i + 1).join('\n')}
+                </pre>
 
-            <div className="ps-hl-wrap">
-              <pre
-                ref={hlPreRef}
-                aria-hidden="true"
-                className="ps-hl-pre"
-                dangerouslySetInnerHTML={{ __html: `${highlightedHtml}\n` }}
-              />
-              <textarea
-                value={currentContent}
-                onChange={e => updateCurrentContent(e.target.value)}
-                onScroll={handleEditorScroll}
-                onKeyDown={handleEditorKeyDown}
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                aria-label="Code editor"
-                className="ps-hl-textarea"
-              />
-            </div>
+                <div className="ps-hl-wrap">
+                  <pre
+                    ref={hlPreRef}
+                    aria-hidden="true"
+                    className="ps-hl-pre"
+                    dangerouslySetInnerHTML={{ __html: `${highlightedHtml}\n` }}
+                  />
+                  <textarea
+                    value={currentContent}
+                    onChange={e => updateCurrentContent(e.target.value)}
+                    onScroll={handleEditorScroll}
+                    onKeyDown={handleEditorKeyDown}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-label="Code editor"
+                    className="ps-hl-textarea"
+                  />
+                </div>
+              </>
+            )}
           </div>
 
           {/* Integrated Colored Terminal */}
@@ -636,7 +654,9 @@ export function TerminalPage() {
             </div>
 
             <div style={{ display: 'grid', gap: 5 }}>
-              <label style={{ fontSize: 12, color: '#a1a1aa' }}>Location</label>
+              <label style={{ fontSize: 12, color: '#a1a1aa' }}>
+                {createModal.kind === 'folder' ? 'Save in Browser Workspace' : 'Location'}
+              </label>
               <select
                 className="ps-select"
                 value={createModal.parent}
@@ -649,6 +669,26 @@ export function TerminalPage() {
                 ))}
               </select>
             </div>
+
+            {createModal.kind === 'folder' && (
+              <div style={{ display: 'grid', gap: 6 }}>
+                <button
+                  type="button"
+                  className="ps-btn ps-btn-secondary ps-btn-sm"
+                  onClick={() => {
+                    setCreateModal(null)
+                    void handleOpenDeviceFolder()
+                  }}
+                >
+                  <FolderOpen size={13} /> Choose Device Folder (Save Directly)
+                </button>
+                {!supportsDirectoryPicker() && (
+                  <div style={{ fontSize: 11.5, color: '#a1a1aa', lineHeight: 1.45 }}>
+                    Your browser restricts direct folder picking — project saves locally in browser. Use Export JSON / Download File to save to phone storage.
+                  </div>
+                )}
+              </div>
+            )}
 
             <div style={{ display: 'grid', gap: 5 }}>
               <label style={{ fontSize: 12, color: '#a1a1aa' }}>Name</label>

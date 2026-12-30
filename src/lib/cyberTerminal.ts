@@ -1,4 +1,5 @@
 import { runCompiledLanguage, runJavaScriptCode, runPythonCode } from './codeRunner'
+import { runGitCommand } from './virtualGit'
 
 export type VFile = {
   type: 'file'
@@ -102,7 +103,7 @@ export const COMMAND_LIST = [
   'help', 'clear', 'pwd', 'ls', 'cd', 'cat', 'head', 'tail', 'grep', 'wc',
   'echo', 'whoami', 'uname', 'date', 'history', 'mkdir', 'touch', 'rm',
   'chmod', 'base64', 'hex', 'rot13', 'sha256', 'node', 'python', 'python3',
-  'gcc', 'g++', 'java',
+  'gcc', 'g++', 'java', 'git',
 ]
 
 function normalizePath(cwd: string, raw: string): string {
@@ -187,6 +188,7 @@ async function execSingle(
         '  System:     echo, whoami, uname [-a], date, history, chmod, clear',
         '  Crypto:     base64 [-d] <txt>, hex <bytes>, rot13 <txt>, sha256 <txt>',
         '  Run Code:   node <file.js>, python <file.py>, gcc <file.c>, g++ <file.cpp>, java <Main.java>',
+        '  Git:        git init, status, add ., commit -m "msg", log, branch, checkout, diff, remote, push',
         '  Redirect:   cmd file < input.txt   |   cmd1 | cmd2',
       ].join('\n'),
     }
@@ -347,6 +349,11 @@ async function execSingle(
     } catch {
       return { state, output: 'sha256: Web Crypto unavailable' }
     }
+  }
+
+  if (cmd === 'git') {
+    const res = runGitCommand(args, state.cwd, state.fs)
+    return { state: res.nextFs ? { ...state, fs: res.nextFs } : state, output: res.output }
   }
 
   if (cmd === 'node' || cmd === 'python' || cmd === 'python3' || cmd === 'gcc' || cmd === 'g++' || cmd === 'java') {

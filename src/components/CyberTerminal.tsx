@@ -13,10 +13,16 @@ export type TerminalLogEntry = { id: number; prompt?: string; text: string }
 const QUICK_KEYS = ['TAB', '↑', '↓', '|', '/', '-', '~', 'Ctrl+L', 'Ctrl+C', 'help'] as const
 
 function renderColoredLine(line: string) {
-  if (/^(Command not found|.+?: No such|.+?: missing|.+?: usage|.+?: invalid|.+?: refusing|Rate limit|Compiler service|Exited with code)/i.test(line.trim())) {
+  if (/^(Command not found|fatal:|error:|.+?: No such|.+?: missing|.+?: usage|.+?: invalid|.+?: refusing|Rate limit|Compiler service|Exited with code|-\s)/i.test(line.trim())) {
     return <span style={{ color: '#fb7185' }}>{line}</span>
   }
-  if (/^(Available commands:|  Navigation:|  Files\/Logs:|  System:|  Crypto:|  Run Code:|  Redirect:)/.test(line)) {
+  if (/^\s*(staged:|new file:|Staged |Initialized empty|Reinitialized|Switched to|Created branch|Added remote|Simulated check OK|\+\s|\[.+\s[0-9a-f]{7}\])/.test(line)) {
+    return <span style={{ color: '#34d399' }}>{line}</span>
+  }
+  if (/^\s*(modified:|untracked:|On branch |\* |commit [0-9a-f]{7}|diff --git)/.test(line)) {
+    return <span style={{ color: '#fbbf24' }}>{line}</span>
+  }
+  if (/^(Available commands:|git commands:|  Navigation:|  Files\/Logs:|  System:|  Crypto:|  Run Code:|  Git:|  Redirect:)/.test(line)) {
     return <span style={{ color: '#fbbf24', fontWeight: 600 }}>{line}</span>
   }
   if (/(Preview refreshed|Saved \d+|Linked device folder|Imported \d+|Exported workspace|updated .+ ->)/i.test(line)) {
