@@ -28,6 +28,7 @@ import { RouteSeo } from './components/RouteSeo'
 const VerifyLearnerPage = lazy(() => import('./pages/VerifyLearnerPage').then(m => ({ default: m.VerifyLearnerPage })))
 const LearnerExamPage = lazy(() => import('./pages/LearnerExamPage').then(m => ({ default: m.LearnerExamPage })))
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then(m => ({ default: m.LeaderboardPage })))
+const PracticePage = lazy(() => import('./pages/PracticePage').then(m => ({ default: m.PracticePage })))
 import { useAuth } from './auth'
 import { configured, supabase } from './supabase'
 import { foundingMembers, type PublicMember } from './data/members'
@@ -51,6 +52,7 @@ const navItems = [
   ['Projects', '/projects'],
   ['Achievements', '/achievements'],
   ['Leaderboard', '/leaderboard'],
+  ['Practice', '/practice'],
   ['Events', '/events'],
   ['Contact', '/contact'],
 ] as const
@@ -74,7 +76,7 @@ function Header() {
       <div className="header-inner">
         <Brand />
         <nav className="desktop-nav" aria-label="Main navigation">
-          {navItems.slice(0, 7).map(([label, to]) => (
+          {navItems.slice(0, 8).map(([label, to]) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
               {label}
             </NavLink>
@@ -1783,6 +1785,7 @@ export default function App() {
         <Route path="/verify-learner/:learnerId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading verification…</div></div>}><VerifyLearnerPage /></Suspense>} />
         <Route path="/learner-exam" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
         <Route path="/leaderboard" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading leaderboard…</div></div>}><LeaderboardPage /></Suspense>} />
+        <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arena…</div></div>}><PracticePage /></Suspense>} />
         <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/login" element={<LoginPage />} />
