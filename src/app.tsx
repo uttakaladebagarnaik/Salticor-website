@@ -79,32 +79,50 @@ function Header() {
       <div className="header-inner">
         <Brand />
         <nav className="desktop-nav" aria-label="Main navigation">
-          {navItems.slice(0, 7).map(([label, to]) => (
-            <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
-              {label}
-            </NavLink>
-          ))}
+          <NavLink to="/leaderboard" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+            Leaderboard
+          </NavLink>
+          <NavLink to="/pricing" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+            Plans
+          </NavLink>
+          <div className="nav-more">
+            <button type="button" className="nav-link nav-more-button">
+              Verify <ChevronDown size={13} />
+            </button>
+            <div className="nav-popover" style={{ minWidth: 255 }}>
+              <Link to="/verify-batch" style={{ display: 'grid', gap: 2 }}>
+                <span>Recruiter Bulk Verify</span>
+                <small style={{ color: '#8da2be', fontSize: 11 }}>Check 1–25 SLC-LRN IDs</small>
+              </Link>
+              <Link to="/verify-batch" style={{ display: 'grid', gap: 2 }}>
+                <span>Scan / Single Verify</span>
+                <small style={{ color: '#8da2be', fontSize: 11 }}>Use a learner ID card QR for /verify-learner/:token</small>
+              </Link>
+              <Link to="/verify">Verify Member ID</Link>
+            </div>
+          </div>
           <div className="nav-more">
             <button type="button" className="nav-link nav-more-button">
               More <ChevronDown size={13} />
             </button>
             <div className="nav-popover">
+              <Link to="/about">About</Link>
               <Link to="/leadership">Leadership</Link>
-              <Link to="/events">Events & Workshops</Link>
-              <Link to="/verify">Verify Member ID</Link>
-            <Link to="/verify-batch">Bulk Verify</Link>
-            <Link to="/pricing">Plans</Link>
+              <Link to="/members">Team</Link>
+              <Link to="/departments">Departments</Link>
+              <Link to="/projects">Projects</Link>
+              <Link to="/achievements">Achievements</Link>
+              <Link to="/events">Events &amp; Workshops</Link>
               <Link to="/contact">Contact</Link>
             </div>
           </div>
         </nav>
         <div className="header-actions">
-          <Link className="header-login" to="/practice" target="_blank" rel="noopener noreferrer" title="Learners Only — Unlock with your SLC-LRN-XXXX ID" style={{ color: '#7dd3fc', borderColor: 'rgba(56,189,248,0.4)' }}>Practice Arena <ArrowUpRight size={13} /></Link>
-          <Link className="header-login" to={user ? (role === 'admin' ? '/admin' : '/portal') : '/login'}>
-            {user ? (role === 'admin' ? 'Admin' : 'Portal') : 'Login'} <ArrowUpRight size={13} />
+          <Link className="header-login" to="/practice" target="_blank" rel="noopener noreferrer" title="Learners Only" style={{ color: '#7dd3fc', borderColor: 'rgba(56,189,248,0.4)' }}>
+            Practice Arena <ArrowUpRight size={13} />
           </Link>
           <Link className="button button-small button-red" to="/join" target="_blank" rel="noopener noreferrer">
-            Join Salticor <ArrowRight size={14} />
+            Join Now <ArrowRight size={14} />
           </Link>
           <button
             type="button"
@@ -127,27 +145,22 @@ function Header() {
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
           >
-            {navItems.map(([label, to]) => (
+            <Link to="/leaderboard">Leaderboard <ArrowUpRight size={14} /></Link>
+            <Link to="/pricing">Plans <ArrowUpRight size={14} /></Link>
+            <Link to="/verify-batch">Recruiter Bulk Verify <ShieldCheck size={14} /></Link>
+            <Link to="/practice" target="_blank" rel="noopener noreferrer">Practice Arena <ArrowUpRight size={14} /></Link>
+            <Link to="/join" target="_blank" rel="noopener noreferrer">Join Now <ArrowRight size={14} /></Link>
+            {navItems.filter(([, to]) => to !== '/leaderboard').map(([label, to]) => (
               <Link key={to} to={to}>
                 {label}
                 <ArrowUpRight size={14} />
               </Link>
             ))}
-            <Link to="/leadership">
-              Leadership
-              <ArrowUpRight size={14} />
-            </Link>
-            <Link to="/verify">
-              Verify Member ID
-              <ShieldCheck size={14} />
-            </Link>
+            <Link to="/leadership">Leadership <ArrowUpRight size={14} /></Link>
+            <Link to="/verify">Verify Member ID <ShieldCheck size={14} /></Link>
             <Link to={user ? (role === 'admin' ? '/admin' : '/portal') : '/login'}>
               {user ? (role === 'admin' ? 'Admin Console' : 'Member Portal') : 'Member Login'}
               <LockKeyhole size={14} />
-            </Link>
-            <Link to="/join" target="_blank" rel="noopener noreferrer">
-              Join SALTICOR
-              <ArrowRight size={14} />
             </Link>
           </motion.nav>
         )}
@@ -177,12 +190,12 @@ function Footer() {
           </div>
           <div>
             <b>Organization</b>
-            <Link to="/achievements">Achievements</Link>
-            <Link to="/events">Events & Workshops</Link>
-            <Link to="/join" target="_blank" rel="noopener noreferrer">Join SALTICOR</Link>
-            <Link to="/verify">Verify Member ID</Link>
-            <Link to="/verify-batch">Bulk Verify</Link>
+            <Link to="/leaderboard">Leaderboard</Link>
             <Link to="/pricing">Plans</Link>
+            <Link to="/verify-batch">Bulk Verify</Link>
+            <Link to="/join" target="_blank" rel="noopener noreferrer">Join</Link>
+            <Link to="/practice" target="_blank" rel="noopener noreferrer">Practice Arena</Link>
+            <Link to="/verify">Verify Member ID</Link>
             <Link to="/contact">Contact</Link>
           </div>
         </div>

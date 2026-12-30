@@ -121,12 +121,14 @@ export function VerifyBatchPage() {
       <div style={{ maxWidth: 1120, margin: '0 auto', display: 'grid', gap: 18 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 }}>
           <div>
-            <Link
-              to="/leaderboard"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#8da2be', fontFamily: 'monospace', fontSize: 12, textDecoration: 'none', marginBottom: 8 }}
-            >
-              <ArrowLeft size={13} /> Back to Leaderboard
-            </Link>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginBottom: 8, fontFamily: 'monospace', fontSize: 12 }}>
+              <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#8da2be', textDecoration: 'none' }}>
+                <ArrowLeft size={13} /> Home
+              </Link>
+              <Link to="/leaderboard" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#7dd3fc', textDecoration: 'none' }}>
+                Leaderboard
+              </Link>
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: 'monospace', fontSize: 11, color: '#ff6b6b', letterSpacing: 1.4 }}>
               <ShieldCheck size={13} /> RECRUITER &amp; CAMPUS VERIFICATION
             </div>
