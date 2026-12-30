@@ -2438,6 +2438,7 @@ Instructions:
       const utrRef = String(body.utr_ref ?? '').replace(/\D/g, '')
       const allowedPrices: Record<string, number> = {
         cheatsheet_19: 19,
+        transcript_29: 29,
         ctf_pass_29: 29,
         ai_boost_39: 39,
         pro_pass_299: 299,
@@ -2537,7 +2538,16 @@ Instructions:
       })
 
       if (action === 'approve') {
-        const days = target.plan_code === 'ai_boost_39' ? 7 : target.plan_code === 'college_squad_999' ? 30 : 90
+        const durationDays: Record<string, number> = {
+          cheatsheet_19: 365,
+          transcript_29: 365,
+          ctf_pass_29: 365,
+          ai_boost_39: 7,
+          pro_pass_299: 90,
+          placement_kit_399: 365,
+          college_squad_999: 30,
+        }
+        const days = durationDays[target.plan_code] ?? 30
         const proUntil = new Date(Date.now() + days * 86400000).toISOString()
         await fetch(`${base}/rest/v1/learners?learner_id=eq.${encodeURIComponent(target.learner_id)}`, {
           method: 'PATCH',
@@ -2745,6 +2755,287 @@ Instructions:
       const rows = (await dbRes.json().catch(() => [])) as Array<{ learner_id?: string; college_squad?: string }>
       if (!rows[0]) return json({ ok: false, error: 'Verified learner not found.' }, 404, origin)
       return json({ ok: true, learner_id: learnerId, college_squad: rows[0].college_squad ?? squad }, 200, origin)
+    }
+
+    // -------- Server-Side Entitlement Gate & Paid Pro Hub APIs --------
+    type EntitlementFlags = { cheatsheets: boolean; transcript: boolean; aiTools: boolean; proAll: boolean }
+    const emptyFlags: EntitlementFlags = { cheatsheets: false, transcript: false, aiTools: false, proAll: false }
+
+    const computeUnlocked = (planTier: string, proUntil: string | null): EntitlementFlags => {
+      if (!planTier || planTier === 'free') return { ...emptyFlags }
+      if (!proUntil || new Date(proUntil).getTime() <= Date.now()) return { ...emptyFlags }
+      if (planTier === 'cheatsheet_19') return { cheatsheets: true, transcript: false, aiTools: false, proAll: false }
+      if (planTier === 'transcript_29' || planTier === 'ctf_pass_29') return { cheatsheets: false, transcript: true, aiTools: false, proAll: false }
+      if (planTier === 'ai_boost_39') return { cheatsheets: false, transcript: false, aiTools: true, proAll: false }
+      if (planTier === 'pro_pass_299' || planTier === 'placement_kit_399' || planTier === 'college_squad_999') {
+        return { cheatsheets: true, transcript: true, aiTools: true, proAll: true }
+      }
+      return { ...emptyFlags }
+    }
+
+    const checkLearnerEntitlement = async (
+      learnerCode: string,
+      requiredTier?: keyof EntitlementFlags,
+    ): Promise<{ ok: boolean; row?: Record<string, unknown>; planTier: string; proUntil: string | null; unlocked: EntitlementFlags }> => {
+      const code = learnerCode.trim().toUpperCase()
+      if (!/^SLC-LRN-\d{4,}$/.test(code) || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return { ok: false, planTier: 'free', proUntil: null, unlocked: { ...emptyFlags } }
+      }
+      const qUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=eq.${encodeURIComponent(code)}&status=eq.active&select=learner_id,full_name,technical_interests,subtrack,level,score_percentage,focus_verified,xp_points,practice_xp,practice_solved_count,ctf_xp,college_squad,issued_at,plan_tier,pro_until&limit=1`
+      const dbRes = await fetch(qUrl, {
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          Accept: 'application/json',
+        },
+      })
+      if (!dbRes.ok) return { ok: false, planTier: 'free', proUntil: null, unlocked: { ...emptyFlags } }
+      const rows = (await dbRes.json().catch(() => [])) as Array<Record<string, unknown>>
+      const row = rows[0]
+      if (!row) return { ok: false, planTier: 'free', proUntil: null, unlocked: { ...emptyFlags } }
+      const planTier = String(row.plan_tier ?? 'free')
+      const proUntil = typeof row.pro_until === 'string' ? row.pro_until : null
+      const unlocked = computeUnlocked(planTier, proUntil)
+      const ok = requiredTier ? Boolean(unlocked[requiredTier] || unlocked.proAll) : true
+      return { ok, row, planTier, proUntil, unlocked }
+    }
+
+    // Check live server-side entitlements (ZERO PII)
+    if (request.method === 'POST' && path === '/api/public/entitlements') {
+      const body = (await request.json().catch(() => ({}))) as { learner_id?: string; learnerCode?: string }
+      const learnerCode = String(body.learner_id ?? body.learnerCode ?? '').trim().toUpperCase()
+      const ent = await checkLearnerEntitlement(learnerCode)
+      return json(
+        {
+          ok: true,
+          learnerCode,
+          planTier: ent.planTier,
+          proUntil: ent.proUntil,
+          unlocked: ent.unlocked,
+        },
+        200,
+        origin,
+      )
+    }
+
+    // 1. Server-gated AI Mock Interviewer (requires aiTools / pro)
+    if (request.method === 'POST' && path === '/api/public/pro/mock-interview') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`pro-interview-ip:${ip}`, 20, 10 * 60 * 1000)) {
+        return json({ error: 'Rate limit reached. Please wait a moment.' }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        learner_id?: string
+        role?: string
+        difficulty?: string
+        message?: string
+        history?: Array<{ role?: string; content?: string }>
+      }
+      const ent = await checkLearnerEntitlement(String(body.learner_id ?? ''), 'aiTools')
+      if (!ent.ok) {
+        return json({ error: 'Payment verification required', requiredTier: 'ai_boost_39', pricingUrl: '/pricing' }, 402, origin)
+      }
+      if (!env.GEMINI_API_KEY?.trim()) {
+        return json({ ok: false, reply: 'AI service is temporarily unavailable.' }, 503, origin)
+      }
+      const role = String(body.role ?? 'Full-Stack Developer').slice(0, 80)
+      const diff = String(body.difficulty ?? 'Fresher').slice(0, 40)
+      const message = String(body.message ?? 'Start the interview with Question 1.').slice(0, 1500)
+      const hist = (Array.isArray(body.history) ? body.history.slice(-6) : [])
+        .map(m => `${m.role === 'assistant' ? 'Interviewer' : 'Candidate'}: ${String(m.content ?? '').slice(0, 600)}`)
+        .join('\n')
+      const prompt = [
+        `You are a strict, constructive technical interviewer for a ${diff} ${role} role.`,
+        'If the candidate just answered a question, briefly score it (X/10), give 2 lines of crisp feedback, and ask the next sharp question.',
+        'Otherwise, greet briefly and ask Question 1.',
+        hist ? `Interview so far:\n${hist}` : '',
+        `Candidate: ${message}`,
+      ].filter(Boolean).join('\n\n')
+
+      for (const model of GEMINI_FLASH_CANDIDATES) {
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), 12000)
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY.trim())}`
+          const aiRes = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal,
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 450 } }),
+          })
+          if (aiRes.ok) {
+            const data = (await aiRes.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+            const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? ''
+            if (reply) return json({ ok: true, reply }, 200, origin)
+          }
+          if (aiRes.status !== 404 && aiRes.status !== 429 && aiRes.status !== 503) break
+        } catch {
+          // Next model
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+      return json({ ok: false, reply: 'AI interviewer is temporarily busy. Please retry.' }, 503, origin)
+    }
+
+    // 2. Server-gated AI Resume / GitHub / Project Reviewer (requires aiTools / pro)
+    if (request.method === 'POST' && path === '/api/public/pro/review-profile') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`pro-review-ip:${ip}`, 15, 10 * 60 * 1000)) {
+        return json({ error: 'Rate limit reached. Please wait a moment.' }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as { learner_id?: string; content?: string }
+      const ent = await checkLearnerEntitlement(String(body.learner_id ?? ''), 'aiTools')
+      if (!ent.ok) {
+        return json({ error: 'Payment verification required', requiredTier: 'ai_boost_39', pricingUrl: '/pricing' }, 402, origin)
+      }
+      const content = String(body.content ?? '').trim().slice(0, 8000)
+      if (!content) return json({ error: 'Paste resume text, project notes, or GitHub summary first.' }, 400, origin)
+      if (!env.GEMINI_API_KEY?.trim()) return json({ ok: false, review: 'AI service unavailable.' }, 503, origin)
+      const prompt = [
+        'You are a blunt, high-signal technical recruiter reviewing a student resume, GitHub profile, or project summary.',
+        'Return exactly 4 short sections:',
+        '1. Estimated ATS / Recruiter Score (X/100)',
+        '2. Top 3 Red Flags',
+        '3. 3 Concrete Bullet Rewrites (strong action verbs + measurable impact)',
+        '4. Highest-ROI Next Project / Skill Upgrade',
+        `Submission:\n${content}`,
+      ].join('\n\n')
+      for (const model of GEMINI_FLASH_CANDIDATES) {
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), 12000)
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY.trim())}`
+          const aiRes = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal,
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, maxOutputTokens: 700 } }),
+          })
+          if (aiRes.ok) {
+            const data = (await aiRes.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+            const review = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? ''
+            if (review) return json({ ok: true, review }, 200, origin)
+          }
+          if (aiRes.status !== 404 && aiRes.status !== 429 && aiRes.status !== 503) break
+        } catch {
+          // Next model
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+      return json({ ok: false, review: 'AI reviewer is temporarily busy. Please retry.' }, 503, origin)
+    }
+
+    // 3. Server-gated Paid Cheat-Sheet Packs (NOT bundled in public frontend JS)
+    if (request.method === 'GET' && path === '/api/public/pro/cheatsheets') {
+      const learnerCode = (url.searchParams.get('learner_id') ?? '').trim().toUpperCase()
+      const ent = await checkLearnerEntitlement(learnerCode, 'cheatsheets')
+      if (!ent.ok) {
+        return json({ error: 'Payment verification required', requiredTier: 'cheatsheet_19', pricingUrl: '/pricing' }, 402, origin)
+      }
+      const sheets = [
+        {
+          id: 'python',
+          title: 'Python Essentials & Complexity',
+          lines: [
+            'Slicing: s[start:stop:step] | s[::-1] reverses',
+            'Comprehensions: [x*x for x in range(n) if x % 2 == 0]',
+            'Dict / Set lookup: O(1) avg | List membership: O(n)',
+            'Safe default arg: def f(x, acc=None): acc = [] if acc is None else acc',
+            'Sorting: sorted(arr, key=lambda x: x[1]) — Timsort O(n log n)',
+          ],
+        },
+        {
+          id: 'c',
+          title: 'C Programming & Pointers',
+          lines: [
+            'Pointer scaling: p + k advances by k * sizeof(*p) bytes',
+            'Strings: always reserve length + 1 bytes for null terminator \\0',
+            'Memory safety: pair every malloc()/calloc() with free() & NULL check',
+            'Bitmask low k bits: x & ((1 << k) - 1)',
+            'Struct padding: order largest-to-smallest members to reduce memory waste',
+          ],
+        },
+        {
+          id: 'dsa',
+          title: 'DSA Patterns & Big-O',
+          lines: [
+            'Binary Search: mid = lo + (hi - lo) // 2 — O(log n)',
+            'Sliding Window: fixed count = n - k + 1 | variable expands/shrinks O(n)',
+            'Trees: V nodes => V - 1 edges | balanced height = floor(log2(n))',
+            'Graphs: BFS/DFS adjacency list = O(V + E) | Top-K min-heap = O(n log K)',
+            '0/1 Knapsack DP: O(n * W) time, optimizable to O(W) space',
+          ],
+        },
+        {
+          id: 'linux',
+          title: 'Linux CLI & Networking',
+          lines: [
+            'Permissions: chmod 600 (SSH key), 755 (exec dir), 644 (config file)',
+            'Log triage: grep -i "error" app.log | tail -n 20 | wc -l',
+            'Ports: 22 SSH · 53 DNS · 80 HTTP · 443 HTTPS · 3306 MySQL · 5432 Postgres',
+            'CIDR usable hosts: 2^(32 - prefix) - 2 (e.g. /24 = 254, /26 = 62)',
+          ],
+        },
+        {
+          id: 'sql',
+          title: 'SQL Queries & Window Functions',
+          lines: [
+            'Execution order: FROM -> WHERE -> GROUP BY -> HAVING -> SELECT -> ORDER BY -> LIMIT',
+            'NULL logic: use IS NULL / COALESCE(col, 0); COUNT(col) skips NULLs',
+            'JOINs: LEFT JOIN preserves all left rows; CROSS JOIN yields A * B rows',
+            'Ranking: DENSE_RANK() has no gaps after ties; RANK() leaves gaps',
+          ],
+        },
+        {
+          id: 'cyber',
+          title: 'Cybersecurity & OWASP Defense',
+          lines: [
+            'CIA Triad: Confidentiality (encryption), Integrity (SHA-256), Availability (failover)',
+            'SQLi Defense: parameterized queries / prepared statements',
+            'XSS Defense: context-aware output encoding + strict CSP (no unsafe-inline)',
+            'Session Safety: HttpOnly + Secure + SameSite cookies + HSTS preload',
+            'Passwords: slow salted hashing (Argon2/bcrypt), never reversible encryption',
+          ],
+        },
+      ]
+      return json({ ok: true, sheets }, 200, origin)
+    }
+
+    // 4. Server-gated SLC-VERIFIED Transcript (requires transcript / pro)
+    if (request.method === 'POST' && path === '/api/public/pro/transcript') {
+      const body = (await request.json().catch(() => ({}))) as { learner_id?: string }
+      const ent = await checkLearnerEntitlement(String(body.learner_id ?? ''), 'transcript')
+      if (!ent.ok || !ent.row) {
+        return json({ error: 'Payment verification required', requiredTier: 'transcript_29', pricingUrl: '/pricing' }, 402, origin)
+      }
+      const r = ent.row
+      const code = String(r.learner_id ?? '')
+      return json(
+        {
+          ok: true,
+          transcript: {
+            learner_id: code,
+            full_name: String(r.full_name ?? ''),
+            department: String(r.subtrack ?? (Array.isArray(r.technical_interests) ? r.technical_interests[0] : 'general_tech')),
+            level: String(r.level ?? 'beginner'),
+            score_percentage: r.score_percentage ?? null,
+            focus_verified: Boolean(r.focus_verified),
+            xp_points: Number(r.xp_points ?? 0),
+            practice_xp: Number(r.practice_xp ?? 0),
+            practice_solved_count: Number(r.practice_solved_count ?? 0),
+            ctf_xp: Number(r.ctf_xp ?? 0),
+            college_squad: typeof r.college_squad === 'string' ? r.college_squad : null,
+            issued_at: String(r.issued_at ?? new Date().toISOString()),
+            generated_at: new Date().toISOString(),
+            plan_tier: ent.planTier,
+            verify_url: `https://salticor-website.uttakaladeba-codes.workers.dev/verify-batch`,
+          },
+        },
+        200,
+        origin,
+      )
     }
 
     return json({ error: 'Route not found' }, 404, origin)

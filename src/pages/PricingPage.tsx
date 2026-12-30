@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { ArrowRight, Check, LockKeyhole, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { getApiBase } from '../lib/api'
+import { readVerifiedLearner } from '../components/LearnerAccessGate'
 
 type PlanItem = {
   code: string
@@ -40,15 +41,15 @@ const PLANS: PlanItem[] = [
     ],
   },
   {
-    code: 'ctf_pass_29',
-    name: 'Ranked CTF / Sprint Pass',
+    code: 'transcript_29',
+    name: 'Verified Transcript Pass',
     price: 29,
-    cycle: 'Per event',
+    cycle: '1 year',
     accent: '#fbbf24',
     features: [
-      'Live ranked contest slot',
-      'Verified winner highlight on /leaderboard',
-      'Event participation certificate note',
+      'Printable SLC-VERIFIED proof-of-work transcript',
+      'Live Supabase XP, solved count & CTF score',
+      'Public recruiter /verify-batch link included',
     ],
   },
   {
@@ -110,6 +111,37 @@ export function PricingPage() {
   const [utr, setUtr] = useState('')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null)
+  const [unlocked, setUnlocked] = useState<{ cheatsheets: boolean; transcript: boolean; aiTools: boolean; proAll: boolean }>({
+    cheatsheets: false,
+    transcript: false,
+    aiTools: false,
+    proAll: false,
+  })
+
+  useEffect(() => {
+    const local = readVerifiedLearner()
+    if (!local?.learnerId) return
+    setLearnerId(local.learnerId)
+    const apiBase = getApiBase().replace(/\/+$/, '')
+    fetch(`${apiBase}/api/public/entitlements`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ learner_id: local.learnerId }),
+    })
+      .then(r => r.json())
+      .then((d: { ok?: boolean; unlocked?: typeof unlocked }) => {
+        if (d.ok && d.unlocked) setUnlocked(d.unlocked)
+      })
+      .catch(() => {})
+  }, [])
+
+  const isPlanUnlocked = (code: string) => {
+    if (unlocked.proAll) return true
+    if (code === 'cheatsheet_19') return unlocked.cheatsheets
+    if (code === 'transcript_29') return unlocked.transcript
+    if (code === 'ai_boost_39') return unlocked.aiTools
+    return false
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -208,6 +240,13 @@ export function PricingPage() {
                 >
                   Start Free <ArrowRight size={14} />
                 </Link>
+              ) : isPlanUnlocked(plan.code) ? (
+                <Link
+                  to="/pro"
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 14px', background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.45)', color: '#6ee7b7', fontFamily: 'monospace', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}
+                >
+                  Open Tool <ArrowRight size={14} />
+                </Link>
               ) : (
                 <button
                   type="button"
@@ -215,9 +254,9 @@ export function PricingPage() {
                     setSelectedPlan(plan)
                     setFeedback(null)
                   }}
-                  style={{ padding: '10px 14px', background: plan.badge ? '#e53935' : 'rgba(56,189,248,0.16)', border: `1px solid ${plan.badge ? '#ff6b6b' : 'rgba(56,189,248,0.45)'}`, color: '#f8fafc', fontFamily: 'monospace', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 14px', background: plan.badge ? '#e53935' : 'rgba(56,189,248,0.16)', border: `1px solid ${plan.badge ? '#ff6b6b' : 'rgba(56,189,248,0.45)'}`, color: '#f8fafc', fontFamily: 'monospace', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                 >
-                  Unlock via UPI →
+                  <LockKeyhole size={13} /> Unlock via UPI →
                 </button>
               )}
             </div>

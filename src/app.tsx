@@ -31,6 +31,7 @@ const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then(m => (
 const VerifyBatchPage = lazy(() => import('./pages/VerifyBatchPage').then(m => ({ default: m.VerifyBatchPage })))
 const TerminalPage = lazy(() => import('./pages/TerminalPage').then(m => ({ default: m.TerminalPage })))
 const PricingPage = lazy(() => import('./pages/PricingPage').then(m => ({ default: m.PricingPage })))
+const ProHubPage = lazy(() => import('./pages/ProHubPage').then(m => ({ default: m.ProHubPage })))
 const PracticePage = lazy(() => import('./pages/PracticePage').then(m => ({ default: m.PracticePage })))
 const CtfPage = lazy(() => import('./pages/CtfPage').then(m => ({ default: m.CtfPage })))
 import { useAuth } from './auth'
@@ -106,6 +107,9 @@ function Header() {
               {label}
             </NavLink>
           ))}
+          <NavLink to="/pricing" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+            Plans
+          </NavLink>
           <div className="nav-more">
             <button type="button" className="nav-link nav-more-button">
               More <ChevronDown size={13} />
@@ -191,6 +195,10 @@ function Header() {
               Bulk Verify
               <ShieldCheck size={14} />
             </Link>
+            <Link to="/pricing">
+              Plans
+              <ArrowUpRight size={14} />
+            </Link>
             <Link to="/practice" target="_blank" rel="noopener noreferrer">
               Practice Arena
               <ArrowUpRight size={14} />
@@ -251,7 +259,7 @@ function Footer() {
 
 function PageFrame({ children }: { children: ReactNode }) {
   const location = useLocation()
-  const isStandaloneArena = location.pathname === '/practice' || location.pathname === '/ctf' || location.pathname === '/terminal'
+  const isStandaloneArena = location.pathname === '/practice' || location.pathname === '/ctf' || location.pathname === '/terminal' || location.pathname === '/pro'
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }) }, [location.pathname])
   if (isStandaloneArena) return <>{children}</>
   return (
@@ -1852,6 +1860,7 @@ export default function App() {
         <Route path="/verify-batch" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading bulk verification…</div></div>}><VerifyBatchPage /></Suspense>} />
         <Route path="/terminal" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading virtual terminal…</div></div>}><TerminalPage /></Suspense>} />
         <Route path="/pricing" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading plans…</div></div>}><PricingPage /></Suspense>} />
+        <Route path="/pro" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Pro Hub…</div></div>}><ProHubPage /></Suspense>} />
         <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arena…</div></div>}><PracticePage /></Suspense>} />
         <Route path="/ctf" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading CTF arena…</div></div>}><CtfPage /></Suspense>} />
         <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />

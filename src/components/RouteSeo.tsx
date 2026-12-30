@@ -150,6 +150,11 @@ const STATIC_SEO: Record<string, SeoConfig> = {
     description: 'In-memory Linux and crypto learning terminal for verified SALTICOR learners.',
     robots: 'noindex, nofollow',
   },
+  '/pro': {
+    title: 'Pro Hub | SALTICOR',
+    description: 'Server-gated cheat-sheets, AI mock interviewer, resume reviewer, and verified transcript for SALTICOR learners.',
+    robots: 'noindex, nofollow',
+  },
 }
 
 const PRIVATE_PREFIXES = [

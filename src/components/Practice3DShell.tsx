@@ -21,6 +21,7 @@ const TITLE_MAP: Record<string, string> = {
   '/practice': 'Practice Arena | SALTICOR',
   '/ctf': 'CTF Arena | SALTICOR',
   '/terminal': 'Terminal | SALTICOR',
+  '/pro': 'Pro Hub | SALTICOR',
 }
 
 /**
@@ -79,6 +80,7 @@ export function Practice3DShell({
     { to: '/practice', label: 'Practice', icon: Terminal, match: pathname === '/practice' },
     { to: '/ctf', label: 'CTF Arena', icon: Flag, match: pathname === '/ctf' },
     { to: '/terminal', label: 'Terminal', icon: Terminal, match: pathname === '/terminal' },
+    { to: '/pro', label: 'Pro Hub', icon: ArrowUpRight, match: pathname === '/pro' },
   ]
 
   const syncLabel =
