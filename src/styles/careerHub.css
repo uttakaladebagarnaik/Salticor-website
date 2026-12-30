@@ -448,6 +448,12 @@
   animation: ch-ring-pulse 1.4s ease-in-out infinite;
 }
 
+.ch-avatar-ring.is-reviewing {
+  border-color: var(--ch-pink);
+  box-shadow: 0 0 0 8px rgba(236, 72, 153, 0.15), 0 0 30px rgba(255, 107, 43, 0.24);
+  animation: ch-ring-pulse 1.6s ease-in-out infinite;
+}
+
 .ch-avatar-svg-wrap {
   position: relative;
   z-index: 1;
@@ -456,6 +462,42 @@
 
 .ch-avatar-svg-wrap.is-listening {
   animation: ch-listen-nod 2.1s ease-in-out infinite;
+}
+
+.ch-head-review {
+  transform-box: fill-box;
+  transform-origin: 50% 80%;
+  transform: rotate(-4deg) translateY(3px);
+  transition: transform 0.35s ease;
+}
+
+@keyframes ch-cv-glow {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(236, 72, 153, 0.4)); }
+  50% { filter: drop-shadow(0 0 11px rgba(255, 107, 43, 0.85)); }
+}
+
+.ch-desk-card-glow {
+  animation: ch-cv-glow 1.25s ease-in-out infinite;
+}
+
+.ch-pip-video {
+  width: 68px;
+  height: 52px;
+  border-radius: 9px;
+  object-fit: cover;
+  transform: scaleX(-1);
+  background: #18181b;
+}
+
+.ch-live-subtitle {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(236, 72, 153, 0.24);
+  font-size: 13px;
+  line-height: 1.5;
+  color: #18181b;
+  box-shadow: 0 8px 20px -12px rgba(24, 24, 27, 0.2);
 }
 
 .ch-avatar-eye {

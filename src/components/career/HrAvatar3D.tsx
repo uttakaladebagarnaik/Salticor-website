@@ -1,52 +1,106 @@
-export type AvatarMode = 'idle' | 'speaking' | 'listening'
+export type AvatarMode = 'idle' | 'speaking' | 'listening' | 'reviewingCv'
 
 export function HrAvatar3D({ mode, name = 'Ananya Rao · Lead HR' }: { mode: AvatarMode; name?: string }) {
+  const isReviewing = mode === 'reviewingCv'
   const statusLabel =
-    mode === 'speaking' ? 'Speaking…' : mode === 'listening' ? 'Listening to you…' : 'Ready on call'
-  const statusColor = mode === 'speaking' ? '#ff6b2b' : mode === 'listening' ? '#10b981' : '#71717a'
+    mode === 'speaking'
+      ? 'Ananya is speaking…'
+      : mode === 'listening'
+      ? 'Listening…'
+      : isReviewing
+      ? 'Checking your CV…'
+      : 'Ready on call'
+  const statusColor =
+    mode === 'speaking'
+      ? '#ff6b2b'
+      : mode === 'listening'
+      ? '#10b981'
+      : isReviewing
+      ? '#ec4899'
+      : '#71717a'
 
   return (
     <div className="ch-avatar-stage">
-      {/* Decorative soft glow orbs */}
+      {/* Studio bokeh depth layer */}
       <div
         aria-hidden="true"
         style={{
           position: 'absolute',
-          top: -30,
-          left: -20,
-          width: 140,
-          height: 140,
+          top: -26,
+          left: -24,
+          width: 155,
+          height: 155,
           borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(255,107,43,0.22), transparent 70%)',
+          background: 'radial-gradient(circle, rgba(255,107,43,0.26), transparent 70%)',
+          filter: 'blur(4px)',
         }}
       />
       <div
         aria-hidden="true"
         style={{
           position: 'absolute',
-          bottom: -24,
+          top: 32,
           right: -18,
-          width: 150,
-          height: 150,
+          width: 145,
+          height: 145,
           borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(236,72,153,0.22), transparent 70%)',
+          background: 'radial-gradient(circle, rgba(236,72,153,0.24), transparent 70%)',
+          filter: 'blur(6px)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          bottom: 40,
+          left: 24,
+          width: 64,
+          height: 64,
+          borderRadius: '50%',
+          background: 'radial-gradient(circle, rgba(255,255,255,0.65), transparent 72%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          top: 22,
+          left: 90,
+          width: 34,
+          height: 34,
+          borderRadius: '50%',
+          background: 'radial-gradient(circle, rgba(255,255,255,0.55), transparent 70%)',
         }}
       />
 
-      <div className={`ch-avatar-ring${mode === 'speaking' ? ' is-speaking' : mode === 'listening' ? ' is-listening' : ''}`} />
+      <div
+        className={`ch-avatar-ring${
+          mode === 'speaking'
+            ? ' is-speaking'
+            : mode === 'listening'
+            ? ' is-listening'
+            : isReviewing
+            ? ' is-reviewing'
+            : ''
+        }`}
+      />
 
-      <div className={`ch-avatar-svg-wrap${mode === 'listening' ? ' is-listening' : ''}`}>
-        <svg viewBox="0 0 220 220" width="215" height="215" role="img" aria-label="Animated Female HR Interviewer Avatar">
+      <div
+        className={`ch-avatar-svg-wrap${
+          mode === 'listening' ? ' is-listening' : isReviewing ? ' is-reviewing' : ''
+        }`}
+      >
+        <svg viewBox="0 0 240 232" width="236" height="228" role="img" aria-label="Animated Female HR Interviewer Avatar">
           <defs>
             <linearGradient id="hrHairBack" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#2b1824" />
-              <stop offset="60%" stopColor="#1b1019" />
+              <stop offset="0%" stopColor="#351b29" />
+              <stop offset="55%" stopColor="#1e111b" />
               <stop offset="100%" stopColor="#0f0a11" />
             </linearGradient>
-            <radialGradient id="hrSkin" cx="46%" cy="38%" r="62%">
-              <stop offset="0%" stopColor="#fbd3be" />
-              <stop offset="65%" stopColor="#f0b699" />
-              <stop offset="100%" stopColor="#de9a7a" />
+            <radialGradient id="hrSkin" cx="44%" cy="34%" r="66%">
+              <stop offset="0%" stopColor="#ffe0cd" />
+              <stop offset="55%" stopColor="#f2ba9c" />
+              <stop offset="100%" stopColor="#dc9777" />
             </radialGradient>
             <linearGradient id="hrBlazer" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#e11d48" />
@@ -61,99 +115,122 @@ export function HrAvatar3D({ mode, name = 'Ananya Rao · Lead HR' }: { mode: Ava
               <stop offset="0%" stopColor="rgba(236,72,153,0.38)" />
               <stop offset="100%" stopColor="rgba(236,72,153,0)" />
             </radialGradient>
+            <linearGradient id="hrDesk" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#fff7f4" />
+              <stop offset="100%" stopColor="#f8e1da" />
+            </linearGradient>
           </defs>
+
+          {/* Soft Studio Backlight */}
+          <ellipse cx="120" cy="108" rx="74" ry="70" fill="rgba(255,255,255,0.42)" />
 
           {/* Background Hair */}
           <path
-            d="M64 118 C54 70 72 34 110 32 C148 34 166 70 156 118 C154 145 148 164 140 174 L80 174 C72 164 66 145 64 118 Z"
+            d="M72 118 C62 68 80 30 120 28 C160 30 178 68 168 118 C166 146 158 165 150 176 L90 176 C82 165 74 146 72 118 Z"
             fill="url(#hrHairBack)"
           />
 
           {/* Shoulders / 3D Blazer */}
-          <path
-            d="M42 220 C44 176 70 160 110 158 C150 160 176 176 178 220 Z"
-            fill="url(#hrBlazer)"
-          />
+          <path d="M46 218 C50 172 78 156 120 154 C162 156 190 172 194 218 Z" fill="url(#hrBlazer)" />
+          {/* Rim highlight on shoulder */}
+          <path d="M62 178 C78 164 98 158 120 157" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="2.5" strokeLinecap="round" />
           {/* White Inner Blouse */}
-          <path d="M90 160 L110 198 L130 160 Z" fill="url(#hrShirt)" />
+          <path d="M100 156 L120 194 L140 156 Z" fill="url(#hrShirt)" />
           {/* Blazer Lapels */}
-          <path d="M90 160 L78 190 L108 206 L100 170 Z" fill="#be123c" opacity="0.88" />
-          <path d="M130 160 L142 190 L112 206 L120 170 Z" fill="#c2410c" opacity="0.82" />
+          <path d="M100 156 L87 188 L118 202 L110 166 Z" fill="#be123c" opacity="0.88" />
+          <path d="M140 156 L153 188 L122 202 L130 166 Z" fill="#c2410c" opacity="0.82" />
 
-          {/* Neck */}
-          <rect x="97" y="138" width="26" height="28" rx="12" fill="url(#hrSkin)" />
-          <path d="M97 148 Q110 156 123 148" fill="none" stroke="rgba(160,90,65,0.28)" strokeWidth="4" />
+          {/* Head Group (tilts gently down when checking CV) */}
+          <g className={isReviewing ? 'ch-head-review' : ''}>
+            {/* Neck */}
+            <rect x="107" y="134" width="26" height="28" rx="12" fill="url(#hrSkin)" />
+            <path d="M107 145 Q120 153 133 145" fill="none" stroke="rgba(160,90,65,0.28)" strokeWidth="4" />
 
-          {/* Ears */}
-          <ellipse cx="73" cy="108" rx="7" ry="11" fill="#e7ac8e" />
-          <ellipse cx="147" cy="108" rx="7" ry="11" fill="#e7ac8e" />
-          {/* Earrings */}
-          <circle cx="72" cy="120" r="3" fill="#ffd166" />
-          <circle cx="148" cy="120" r="3" fill="#ffd166" />
+            {/* Ears & Earrings */}
+            <ellipse cx="83" cy="105" rx="7" ry="11" fill="#e7ac8e" />
+            <ellipse cx="157" cy="105" rx="7" ry="11" fill="#e7ac8e" />
+            <circle cx="82" cy="117" r="3.2" fill="#ffd166" />
+            <circle cx="158" cy="117" r="3.2" fill="#ffd166" />
 
-          {/* Face (3D shaded oval) */}
-          <ellipse cx="110" cy="104" rx="38" ry="45" fill="url(#hrSkin)" />
+            {/* Face */}
+            <ellipse cx="120" cy="101" rx="38" ry="45" fill="url(#hrSkin)" />
+            {/* Subtle nose bridge highlight */}
+            <ellipse cx="108" cy="92" rx="11" ry="14" fill="rgba(255,255,255,0.16)" />
 
-          {/* Cheeks Blush */}
-          <ellipse cx="89" cy="116" rx="9" ry="5.5" fill="url(#hrBlush)" />
-          <ellipse cx="131" cy="116" rx="9" ry="5.5" fill="url(#hrBlush)" />
+            {/* Cheeks Blush */}
+            <ellipse cx="99" cy="113" rx="9" ry="5.5" fill="url(#hrBlush)" />
+            <ellipse cx="141" cy="113" rx="9" ry="5.5" fill="url(#hrBlush)" />
 
-          {/* Side Hair Swoop */}
-          <path
-            d="M72 95 C72 60 92 44 118 46 C138 48 148 64 148 94 C138 74 116 66 94 74 C82 78 76 86 72 95 Z"
-            fill="url(#hrHairBack)"
-          />
-          <path
-            d="M84 56 Q112 48 134 62"
-            fill="none"
-            stroke="rgba(255,255,255,0.16)"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-
-          {/* Eyebrows */}
-          <path d="M87 92 Q95 87 103 91" fill="none" stroke="#2c1721" strokeWidth="2.8" strokeLinecap="round" />
-          <path d="M117 91 Q125 87 133 92" fill="none" stroke="#2c1721" strokeWidth="2.8" strokeLinecap="round" />
-
-          {/* Eyes (with blinking animation) */}
-          <g className="ch-avatar-eye">
-            <ellipse cx="95" cy="102" rx="6.2" ry="5.4" fill="#ffffff" />
-            <circle cx="95.5" cy="102" r="3.4" fill="#2a1622" />
-            <circle cx="97" cy="100.5" r="1.2" fill="#ffffff" />
-          </g>
-          <g className="ch-avatar-eye">
-            <ellipse cx="125" cy="102" rx="6.2" ry="5.4" fill="#ffffff" />
-            <circle cx="125.5" cy="102" r="3.4" fill="#2a1622" />
-            <circle cx="127" cy="100.5" r="1.2" fill="#ffffff" />
-          </g>
-
-          {/* Soft Glasses Rim for crisp HR look */}
-          <rect x="84" y="94" width="22" height="16" rx="6" fill="none" stroke="#5b2333" strokeWidth="1.7" opacity="0.7" />
-          <rect x="114" y="94" width="22" height="16" rx="6" fill="none" stroke="#5b2333" strokeWidth="1.7" opacity="0.7" />
-          <line x1="106" y1="101" x2="114" y2="101" stroke="#5b2333" strokeWidth="1.7" opacity="0.7" />
-
-          {/* Nose */}
-          <path d="M110 105 Q113 114 108 117" fill="none" stroke="rgba(165,92,66,0.45)" strokeWidth="2" strokeLinecap="round" />
-
-          {/* Mouth (lip-sync animates while speaking) */}
-          {mode === 'speaking' ? (
-            <g className="ch-avatar-mouth is-speaking">
-              <ellipse cx="110" cy="128" rx="9.5" ry="6.2" fill="#9f1239" />
-              <ellipse cx="110" cy="125.5" rx="6.5" ry="2.2" fill="#fff1f2" />
-            </g>
-          ) : (
+            {/* Side Hair Swoop */}
             <path
-              d="M99 127 Q110 135 121 127"
-              fill="none"
-              stroke="#be123c"
-              strokeWidth="3"
-              strokeLinecap="round"
+              d="M82 92 C82 56 102 40 128 42 C148 44 158 60 158 90 C148 70 126 62 104 70 C92 74 86 82 82 92 Z"
+              fill="url(#hrHairBack)"
             />
-          )}
+            <path d="M94 52 Q122 44 144 58" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="3" strokeLinecap="round" />
 
-          {/* Small subtle headset mic boom */}
-          <path d="M148 110 Q152 132 126 136" fill="none" stroke="#3f3f46" strokeWidth="2.4" strokeLinecap="round" />
-          <circle cx="124" cy="136" r="2.8" fill={mode === 'speaking' ? '#ff6b2b' : mode === 'listening' ? '#10b981' : '#52525b'} />
+            {/* Eyebrows */}
+            <path d="M97 89 Q105 84 113 88" fill="none" stroke="#2c1721" strokeWidth="2.8" strokeLinecap="round" />
+            <path d="M127 88 Q135 84 143 89" fill="none" stroke="#2c1721" strokeWidth="2.8" strokeLinecap="round" />
+
+            {/* Eyes (glance downward toward desk CV when reviewingCv) */}
+            <g className="ch-avatar-eye">
+              <ellipse cx="105" cy="99" rx="6.2" ry="5.4" fill="#ffffff" />
+              <circle cx={isReviewing ? '104' : '105.5'} cy={isReviewing ? '101.6' : '99'} r="3.4" fill="#2a1622" />
+              <circle cx={isReviewing ? '105.2' : '107'} cy={isReviewing ? '100.4' : '97.5'} r="1.2" fill="#ffffff" />
+            </g>
+            <g className="ch-avatar-eye">
+              <ellipse cx="135" cy="99" rx="6.2" ry="5.4" fill="#ffffff" />
+              <circle cx={isReviewing ? '134' : '135.5'} cy={isReviewing ? '101.6' : '99'} r="3.4" fill="#2a1622" />
+              <circle cx={isReviewing ? '135.2' : '137'} cy={isReviewing ? '100.4' : '97.5'} r="1.2" fill="#ffffff" />
+            </g>
+
+            {/* Glasses Rim */}
+            <rect x="94" y="91" width="22" height="16" rx="6" fill="none" stroke="#5b2333" strokeWidth="1.7" opacity="0.72" />
+            <rect x="124" y="91" width="22" height="16" rx="6" fill="none" stroke="#5b2333" strokeWidth="1.7" opacity="0.72" />
+            <line x1="116" y1="98" x2="124" y2="98" stroke="#5b2333" strokeWidth="1.7" opacity="0.72" />
+
+            {/* Nose */}
+            <path d="M120 102 Q123 111 118 114" fill="none" stroke="rgba(165,92,66,0.45)" strokeWidth="2" strokeLinecap="round" />
+
+            {/* Mouth */}
+            {mode === 'speaking' ? (
+              <g className="ch-avatar-mouth is-speaking">
+                <ellipse cx="120" cy="125" rx="9.5" ry="6.2" fill="#9f1239" />
+                <ellipse cx="120" cy="122.5" rx="6.5" ry="2.2" fill="#fff1f2" />
+              </g>
+            ) : (
+              <path
+                d={isReviewing ? 'M111 125 Q120 129 129 124' : 'M109 124 Q120 132 131 124'}
+                fill="none"
+                stroke="#be123c"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+            )}
+
+            {/* Headset Mic Boom */}
+            <path d="M158 107 Q162 129 136 133" fill="none" stroke="#3f3f46" strokeWidth="2.4" strokeLinecap="round" />
+            <circle cx="134" cy="133" r="2.8" fill={statusColor} />
+          </g>
+
+          {/* Studio Desk Edge + Small Resume / Tablet Card */}
+          <rect x="8" y="206" width="224" height="24" rx="10" fill="url(#hrDesk)" stroke="rgba(236,72,153,0.22)" />
+          <g className={isReviewing ? 'ch-desk-card-glow' : ''}>
+            <rect
+              x="24"
+              y="186"
+              width="52"
+              height="32"
+              rx="5"
+              transform="rotate(-8 50 202)"
+              fill="#ffffff"
+              stroke={isReviewing ? '#ec4899' : '#e4e4e7'}
+              strokeWidth={isReviewing ? '2.2' : '1.4'}
+            />
+            <line x1="32" y1="194" x2="62" y2="190" stroke={isReviewing ? '#ec4899' : '#a1a1aa'} strokeWidth="2" strokeLinecap="round" />
+            <line x1="33" y1="201" x2="65" y2="197" stroke="#d4d4d8" strokeWidth="2" strokeLinecap="round" />
+            <line x1="34" y1="208" x2="57" y2="205" stroke="#d4d4d8" strokeWidth="2" strokeLinecap="round" />
+          </g>
         </svg>
       </div>
 
@@ -162,12 +239,12 @@ export function HrAvatar3D({ mode, name = 'Ananya Rao · Lead HR' }: { mode: Ava
         style={{
           position: 'relative',
           zIndex: 2,
-          marginTop: 10,
+          marginTop: 8,
           display: 'inline-flex',
           alignItems: 'center',
           gap: 10,
-          background: 'rgba(255,255,255,0.92)',
-          border: '1px solid rgba(236,72,153,0.22)',
+          background: 'rgba(255,255,255,0.94)',
+          border: '1px solid rgba(236,72,153,0.24)',
           borderRadius: 999,
           padding: '6px 14px',
           boxShadow: '0 8px 20px -10px rgba(24,24,27,0.18)',

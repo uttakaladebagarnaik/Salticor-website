@@ -264,33 +264,58 @@ const GEMINI_FLASH_CANDIDATES = [
   'gemini-1.5-flash',
 ] as const
 
-function buildSmartHrFallback(role: string, diff: string, cvText: string, turnIndex: number, isEndCall: boolean): string {
+function extractCvKeywords(cvText: string): string[] {
+  const raw = cvText.match(/\b(React|Python|Java|JavaScript|TypeScript|Node|Express|MongoDB|PostgreSQL|MySQL|SQL|Linux|Cybersecurity|Docker|Git|GitHub|C\+\+|AWS|Cloud|HTML|CSS|Machine Learning|Django|Flask|Next\.?js|FastAPI|Kubernetes|Flutter|Android|API|JWT|Firewall|SIEM|Networking)\b/gi) ?? []
+  return Array.from(new Set(raw.map(s => s.toLowerCase())))
+}
+
+function detectsCvReference(reply: string, cvText: string): boolean {
+  if (!cvText.trim()) return false
+  const hay = reply.toLowerCase()
+  if (/\b(cv|resume|your project|you built|you worked on|you mentioned|your internship|your degree|your college|your background)\b/.test(hay)) {
+    return true
+  }
+  const kws = extractCvKeywords(cvText)
+  return kws.some(k => hay.includes(k))
+}
+
+function buildSmartHrFallback(role: string, diff: string, cvText: string, turnIndex: number, isEndCall: boolean): { reply: string; referencesCv: boolean } {
   const cvSnippet = cvText.trim().slice(0, 140).replace(/\s+/g, ' ')
-  const skillsMatch = cvText.match(/\b(React|Python|Java|JavaScript|TypeScript|Node|SQL|Linux|Cybersecurity|Docker|Git|C\+\+|AWS|HTML|CSS|Machine Learning|AI)\b/gi)
-  const topSkill = skillsMatch?.[0] ?? (role.toLowerCase().includes('python') ? 'Python' : role.toLowerCase().includes('cyber') ? 'networking security' : 'your core stack')
+  const kws = extractCvKeywords(cvText)
+  const topSkill = kws[0] ?? (role.toLowerCase().includes('python') ? 'Python' : role.toLowerCase().includes('cyber') ? 'networking security' : 'your core stack')
 
   if (isEndCall) {
-    return [
-      `📊 Interview Scorecard (${diff} ${role})`,
-      `• Confidence: 8/10 — Clear willingness to articulate your background.`,
-      `• Clarity: 7.5/10 — Keep answers structured using Situation → Action → Result (STAR).`,
-      `• Technical Depth: 7.5/10 — Anchor every claim in ${topSkill} with concrete trade-offs and metrics.`,
-      `• Next Step: Practice quantifying one project outcome before your next live call.`,
-    ].join('\n')
+    return {
+      reply: `Thank you so much for chatting with me today! Confidence: 8/10, Clarity: 7.5/10, Technical Depth: 7.5/10. You communicated well around ${topSkill} — next, practice backing one project story with a clear number or outcome.`,
+      referencesCv: false,
+    }
   }
 
-  const questions = [
-    cvSnippet
-      ? `Welcome! I reviewed your CV mentioning "${cvSnippet.slice(0, 80)}${cvSnippet.length > 80 ? '…' : ''}". Walk me through the project you are most proud of and the hardest technical bug you solved in it.`
-      : `Welcome to your ${diff} ${role} interview! Start by telling me about one project you built recently and the exact problem it solved.`,
-    `Good context! Zooming into ${topSkill}: if that project suddenly received 10× more users tomorrow, what is the first bottleneck you would expect and how would you fix it?`,
-    `Strong thought process. Tell me about a time you disagreed with a teammate or got stuck on a difficult concept — how did you unblock yourself?`,
-    `Now a quick ${role} fundamentals check: how do you test your work to be confident nothing breaks when you push changes?`,
-    `Final question: why are you excited about this ${diff} ${role} opportunity, and what do you want to master in your first 90 days?`,
+  const turns = [
+    {
+      reply: cvSnippet
+        ? `Hi, lovely to meet you! I just looked over your CV and loved seeing your work with ${topSkill}. Could you walk me through the project you are most proud of and what part you personally built?`
+        : `Hi, lovely to meet you! Thanks for joining this ${diff} ${role} call. To start off, tell me about one project you built recently and what problem it solved.`,
+      referencesCv: Boolean(cvSnippet),
+    },
+    {
+      reply: `That sounds really interesting, thank you for sharing that clearly. Staying on ${topSkill}, what was the trickiest bug or challenge you hit there, and how did you debug it?`,
+      referencesCv: kws.length > 0,
+    },
+    {
+      reply: `Good thinking — I like how you broke that down. If a new teammate joined your project tomorrow, how would you make sure your code and setup are easy for them to follow?`,
+      referencesCv: false,
+    },
+    {
+      reply: `Fair point! Looking at what you have learned so far, which single ${role} concept do you want to get noticeably stronger at in the next 90 days?`,
+      referencesCv: false,
+    },
+    {
+      reply: `That wraps up our quick chat — you handled that really well. Do you have one final highlight from your experience that you want the hiring team to remember?`,
+      referencesCv: false,
+    },
   ]
-  const q = questions[Math.min(turnIndex, questions.length - 1)]
-  if (turnIndex === 0) return q
-  return `Score: 8/10 — Good structure and relevant point.\nFeedback: Try adding one measurable metric or specific tool name to make your answer sharper.\n\nNext Question: ${q}`
+  return turns[Math.min(turnIndex, turns.length - 1)]
 }
 
 async function callGeminiJson(
@@ -2902,12 +2927,14 @@ Instructions:
 
       if (!env.GEMINI_API_KEY?.trim()) {
         console.error('[pro/mock-interview] Missing GEMINI_API_KEY; serving smart HR fallback')
+        const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall)
         return json(
           {
             ok: true,
             fallback: true,
             model: 'smart-fallback',
-            reply: buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall),
+            references_cv: fb.referencesCv,
+            reply: fb.reply,
           },
           200,
           origin,
@@ -2916,19 +2943,22 @@ Instructions:
 
       const prompt = isEndCall
         ? [
-            `You are a warm yet rigorous female HR & technical interviewer wrapping up a ${diff} ${role} video-call interview.`,
+            `You are Ananya Rao, a warm, encouraging yet sharp Indian tech HR interviewer wrapping up a ${diff} ${role} video call.`,
             cvText ? `Candidate CV:\n${cvText}` : '',
             hist ? `Interview transcript:\n${hist}` : '',
-            'Give a crisp, encouraging end-of-call scorecard with exact lines for: Confidence (X/10), Clarity (X/10), Technical Depth (X/10), Top 2 Strengths, and Top 2 Actionable Improvements. Keep under 160 words.',
+            'Give a crisp spoken scorecard (under 110 words, no markdown symbols, no bullets) covering Confidence (X/10), Clarity (X/10), Technical Depth (X/10), one thing they did well, and one concrete improvement.',
           ].filter(Boolean).join('\n\n')
         : [
-            `You are a warm, articulate, sharp female HR & technical interviewer conducting a live voice video-call for a ${diff} ${role} role.`,
-            'Speak naturally as if on a live video call (no markdown asterisks or heavy formatting so speech synthesis reads it smoothly).',
-            cvText ? `Candidate CV Summary (grill them directly on their own projects, skills, and education):\n${cvText}` : '',
-            'If the candidate just answered a question, briefly give a score (X/10), 1-2 sentences of crisp feedback, and ask the next sharp question referencing their CV.',
-            'Otherwise, greet briefly by saying you reviewed their CV and ask Question 1.',
-            hist ? `Interview so far:\n${hist}` : '',
-            `Candidate: ${message}`,
+            `You are Ananya Rao, a warm, realistic Indian tech HR interviewer speaking live on a video call for a ${diff} ${role} role.`,
+            'Rules:',
+            '1. Reply in 2 to 3 short, natural spoken sentences MAX. Zero markdown, zero asterisks, zero bullet lists.',
+            '2. Always briefly acknowledge what the candidate actually just said before asking the next question.',
+            '3. Ask exactly ONE clear question at a time.',
+            cvText
+              ? `4. Base your questions on the candidate CV below (their specific projects, skills, internships, or education) instead of random generic trivia:\n${cvText}`
+              : '4. Ask a practical, beginner-friendly role question.',
+            hist ? `Conversation so far:\n${hist}` : '',
+            `Candidate just said: ${message}`,
           ].filter(Boolean).join('\n\n')
 
       let lastStatus = 0
@@ -2942,12 +2972,24 @@ Instructions:
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: ctrl.signal,
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.45, maxOutputTokens: 480 } }),
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.55, maxOutputTokens: 260 } }),
           })
           if (aiRes.ok) {
             const data = (await aiRes.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
             const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? ''
-            if (reply) return json({ ok: true, model, fallback: false, reply }, 200, origin)
+            if (reply) {
+              return json(
+                {
+                  ok: true,
+                  model,
+                  fallback: false,
+                  references_cv: !isEndCall && (turnIndex === 0 ? Boolean(cvText.trim()) : detectsCvReference(reply, cvText)),
+                  reply,
+                },
+                200,
+                origin,
+              )
+            }
             lastReason = 'empty_candidate'
             console.error(`[pro/mock-interview] ${model} returned empty candidate`)
           } else {
@@ -2964,13 +3006,15 @@ Instructions:
           clearTimeout(timer)
         }
       }
+      const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall)
       return json(
         {
           ok: true,
           fallback: true,
           model: 'smart-fallback',
           upstream_reason: lastReason || (lastStatus ? `http_${lastStatus}` : 'unavailable'),
-          reply: buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall),
+          references_cv: fb.referencesCv,
+          reply: fb.reply,
         },
         200,
         origin,
