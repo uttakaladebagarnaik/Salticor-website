@@ -257,11 +257,41 @@ async function sendResendEmail(
 }
 
 const GEMINI_FLASH_CANDIDATES = [
+  'gemini-2.0-flash',
+  'gemini-2.5-flash',
   'gemini-2.5-flash-lite',
   'gemini-2.0-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
+  'gemini-1.5-flash',
 ] as const
+
+function buildSmartHrFallback(role: string, diff: string, cvText: string, turnIndex: number, isEndCall: boolean): string {
+  const cvSnippet = cvText.trim().slice(0, 140).replace(/\s+/g, ' ')
+  const skillsMatch = cvText.match(/\b(React|Python|Java|JavaScript|TypeScript|Node|SQL|Linux|Cybersecurity|Docker|Git|C\+\+|AWS|HTML|CSS|Machine Learning|AI)\b/gi)
+  const topSkill = skillsMatch?.[0] ?? (role.toLowerCase().includes('python') ? 'Python' : role.toLowerCase().includes('cyber') ? 'networking security' : 'your core stack')
+
+  if (isEndCall) {
+    return [
+      `📊 Interview Scorecard (${diff} ${role})`,
+      `• Confidence: 8/10 — Clear willingness to articulate your background.`,
+      `• Clarity: 7.5/10 — Keep answers structured using Situation → Action → Result (STAR).`,
+      `• Technical Depth: 7.5/10 — Anchor every claim in ${topSkill} with concrete trade-offs and metrics.`,
+      `• Next Step: Practice quantifying one project outcome before your next live call.`,
+    ].join('\n')
+  }
+
+  const questions = [
+    cvSnippet
+      ? `Welcome! I reviewed your CV mentioning "${cvSnippet.slice(0, 80)}${cvSnippet.length > 80 ? '…' : ''}". Walk me through the project you are most proud of and the hardest technical bug you solved in it.`
+      : `Welcome to your ${diff} ${role} interview! Start by telling me about one project you built recently and the exact problem it solved.`,
+    `Good context! Zooming into ${topSkill}: if that project suddenly received 10× more users tomorrow, what is the first bottleneck you would expect and how would you fix it?`,
+    `Strong thought process. Tell me about a time you disagreed with a teammate or got stuck on a difficult concept — how did you unblock yourself?`,
+    `Now a quick ${role} fundamentals check: how do you test your work to be confident nothing breaks when you push changes?`,
+    `Final question: why are you excited about this ${diff} ${role} opportunity, and what do you want to master in your first 90 days?`,
+  ]
+  const q = questions[Math.min(turnIndex, questions.length - 1)]
+  if (turnIndex === 0) return q
+  return `Score: 8/10 — Good structure and relevant point.\nFeedback: Try adding one measurable metric or specific tool name to make your answer sharper.\n\nNext Question: ${q}`
+}
 
 async function callGeminiJson(
   rawApiKey: string,
@@ -2843,13 +2873,15 @@ Instructions:
     // 1. Server-gated AI Mock Interviewer (requires aiTools / pro)
     if (request.method === 'POST' && path === '/api/public/pro/mock-interview') {
       const ip = request.headers.get('cf-connecting-ip') ?? 'local'
-      if (!checkRateLimit(`pro-interview-ip:${ip}`, 20, 10 * 60 * 1000)) {
+      if (!checkRateLimit(`pro-interview-ip:${ip}`, 25, 10 * 60 * 1000)) {
         return json({ error: 'Rate limit reached. Please wait a moment.' }, 429, origin)
       }
       const body = (await request.json().catch(() => ({}))) as {
         learner_id?: string
         role?: string
         difficulty?: string
+        cv_text?: string
+        action?: string
         message?: string
         history?: Array<{ role?: string; content?: string }>
       }
@@ -2857,23 +2889,50 @@ Instructions:
       if (!ent.ok) {
         return json({ error: 'Payment verification required', requiredTier: 'ai_boost_39', pricingUrl: '/pricing' }, 402, origin)
       }
-      if (!env.GEMINI_API_KEY?.trim()) {
-        return json({ ok: false, reply: 'AI service is temporarily unavailable.' }, 503, origin)
-      }
       const role = String(body.role ?? 'Full-Stack Developer').slice(0, 80)
       const diff = String(body.difficulty ?? 'Fresher').slice(0, 40)
-      const message = String(body.message ?? 'Start the interview with Question 1.').slice(0, 1500)
-      const hist = (Array.isArray(body.history) ? body.history.slice(-6) : [])
-        .map(m => `${m.role === 'assistant' ? 'Interviewer' : 'Candidate'}: ${String(m.content ?? '').slice(0, 600)}`)
+      const cvText = String(body.cv_text ?? '').trim().slice(0, 4500)
+      const isEndCall = body.action === 'end_call'
+      const message = String(body.message ?? 'Start the interview with Question 1.').slice(0, 1800)
+      const historyArr = Array.isArray(body.history) ? body.history.slice(-8) : []
+      const turnIndex = historyArr.filter(m => m.role === 'user').length
+      const hist = historyArr
+        .map(m => `${m.role === 'assistant' ? 'Interviewer' : 'Candidate'}: ${String(m.content ?? '').slice(0, 650)}`)
         .join('\n')
-      const prompt = [
-        `You are a strict, constructive technical interviewer for a ${diff} ${role} role.`,
-        'If the candidate just answered a question, briefly score it (X/10), give 2 lines of crisp feedback, and ask the next sharp question.',
-        'Otherwise, greet briefly and ask Question 1.',
-        hist ? `Interview so far:\n${hist}` : '',
-        `Candidate: ${message}`,
-      ].filter(Boolean).join('\n\n')
 
+      if (!env.GEMINI_API_KEY?.trim()) {
+        console.error('[pro/mock-interview] Missing GEMINI_API_KEY; serving smart HR fallback')
+        return json(
+          {
+            ok: true,
+            fallback: true,
+            model: 'smart-fallback',
+            reply: buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall),
+          },
+          200,
+          origin,
+        )
+      }
+
+      const prompt = isEndCall
+        ? [
+            `You are a warm yet rigorous female HR & technical interviewer wrapping up a ${diff} ${role} video-call interview.`,
+            cvText ? `Candidate CV:\n${cvText}` : '',
+            hist ? `Interview transcript:\n${hist}` : '',
+            'Give a crisp, encouraging end-of-call scorecard with exact lines for: Confidence (X/10), Clarity (X/10), Technical Depth (X/10), Top 2 Strengths, and Top 2 Actionable Improvements. Keep under 160 words.',
+          ].filter(Boolean).join('\n\n')
+        : [
+            `You are a warm, articulate, sharp female HR & technical interviewer conducting a live voice video-call for a ${diff} ${role} role.`,
+            'Speak naturally as if on a live video call (no markdown asterisks or heavy formatting so speech synthesis reads it smoothly).',
+            cvText ? `Candidate CV Summary (grill them directly on their own projects, skills, and education):\n${cvText}` : '',
+            'If the candidate just answered a question, briefly give a score (X/10), 1-2 sentences of crisp feedback, and ask the next sharp question referencing their CV.',
+            'Otherwise, greet briefly by saying you reviewed their CV and ask Question 1.',
+            hist ? `Interview so far:\n${hist}` : '',
+            `Candidate: ${message}`,
+          ].filter(Boolean).join('\n\n')
+
+      let lastStatus = 0
+      let lastReason = ''
       for (const model of GEMINI_FLASH_CANDIDATES) {
         const ctrl = new AbortController()
         const timer = setTimeout(() => ctrl.abort(), 12000)
@@ -2883,46 +2942,83 @@ Instructions:
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: ctrl.signal,
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 450 } }),
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.45, maxOutputTokens: 480 } }),
           })
           if (aiRes.ok) {
             const data = (await aiRes.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
             const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? ''
-            if (reply) return json({ ok: true, reply }, 200, origin)
+            if (reply) return json({ ok: true, model, fallback: false, reply }, 200, origin)
+            lastReason = 'empty_candidate'
+            console.error(`[pro/mock-interview] ${model} returned empty candidate`)
+          } else {
+            lastStatus = aiRes.status
+            const errTxt = (await aiRes.text().catch(() => '')).slice(0, 220)
+            lastReason = `http_${aiRes.status}`
+            console.error(`[pro/mock-interview] ${model} failed (${aiRes.status}): ${errTxt}`)
           }
-          if (aiRes.status !== 404 && aiRes.status !== 429 && aiRes.status !== 503) break
-        } catch {
-          // Next model
+          if (aiRes.status === 400 || aiRes.status === 403) break
+        } catch (err) {
+          lastReason = err instanceof Error ? err.name : 'fetch_error'
+          console.error(`[pro/mock-interview] ${model} exception: ${lastReason}`)
         } finally {
           clearTimeout(timer)
         }
       }
-      return json({ ok: false, reply: 'AI interviewer is temporarily busy. Please retry.' }, 503, origin)
+      return json(
+        {
+          ok: true,
+          fallback: true,
+          model: 'smart-fallback',
+          upstream_reason: lastReason || (lastStatus ? `http_${lastStatus}` : 'unavailable'),
+          reply: buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall),
+        },
+        200,
+        origin,
+      )
     }
 
     // 2. Server-gated AI Resume / GitHub / Project Reviewer (requires aiTools / pro)
     if (request.method === 'POST' && path === '/api/public/pro/review-profile') {
       const ip = request.headers.get('cf-connecting-ip') ?? 'local'
-      if (!checkRateLimit(`pro-review-ip:${ip}`, 15, 10 * 60 * 1000)) {
+      if (!checkRateLimit(`pro-review-ip:${ip}`, 20, 10 * 60 * 1000)) {
         return json({ error: 'Rate limit reached. Please wait a moment.' }, 429, origin)
       }
-      const body = (await request.json().catch(() => ({}))) as { learner_id?: string; content?: string }
+      const body = (await request.json().catch(() => ({}))) as { learner_id?: string; content?: string; mode?: string }
       const ent = await checkLearnerEntitlement(String(body.learner_id ?? ''), 'aiTools')
       if (!ent.ok) {
         return json({ error: 'Payment verification required', requiredTier: 'ai_boost_39', pricingUrl: '/pricing' }, 402, origin)
       }
       const content = String(body.content ?? '').trim().slice(0, 8000)
+      const mode = String(body.mode ?? 'review')
       if (!content) return json({ error: 'Paste resume text, project notes, or GitHub summary first.' }, 400, origin)
-      if (!env.GEMINI_API_KEY?.trim()) return json({ ok: false, review: 'AI service unavailable.' }, 503, origin)
-      const prompt = [
-        'You are a blunt, high-signal technical recruiter reviewing a student resume, GitHub profile, or project summary.',
-        'Return exactly 4 short sections:',
-        '1. Estimated ATS / Recruiter Score (X/100)',
-        '2. Top 3 Red Flags',
-        '3. 3 Concrete Bullet Rewrites (strong action verbs + measurable impact)',
-        '4. Highest-ROI Next Project / Skill Upgrade',
-        `Submission:\n${content}`,
-      ].join('\n\n')
+      if (!env.GEMINI_API_KEY?.trim()) {
+        console.error('[pro/review-profile] Missing GEMINI_API_KEY')
+        return json({ ok: false, error: 'AI service key is not configured on the Worker.' }, 503, origin)
+      }
+      const prompt =
+        mode === 'enhance_bullet'
+          ? [
+              'Rewrite the following resume bullet(s) into 2 crisp, high-impact, ATS-friendly bullets using strong action verbs and measurable results. Return plain text only.',
+              `Original:\n${content}`,
+            ].join('\n\n')
+          : mode === 'ats_score'
+          ? [
+              'Evaluate this resume strictly for ATS compatibility. Return:',
+              '1. ATS Score (X/100)',
+              '2. Missing High-Value Keywords (bullet list)',
+              '3. Formatting / Impact Improvements (3 crisp bullets)',
+              `Resume:\n${content}`,
+            ].join('\n\n')
+          : [
+              'You are a blunt, high-signal technical recruiter reviewing a student resume, GitHub profile, or project summary.',
+              'Return exactly 4 short sections:',
+              '1. Estimated ATS / Recruiter Score (X/100)',
+              '2. Top 3 Red Flags',
+              '3. 3 Concrete Bullet Rewrites (strong action verbs + measurable impact)',
+              '4. Highest-ROI Next Project / Skill Upgrade',
+              `Submission:\n${content}`,
+            ].join('\n\n')
+      let lastReason = 'unavailable'
       for (const model of GEMINI_FLASH_CANDIDATES) {
         const ctrl = new AbortController()
         const timer = setTimeout(() => ctrl.abort(), 12000)
@@ -2937,16 +3033,22 @@ Instructions:
           if (aiRes.ok) {
             const data = (await aiRes.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
             const review = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? ''
-            if (review) return json({ ok: true, review }, 200, origin)
+            if (review) return json({ ok: true, model, review }, 200, origin)
+            lastReason = 'empty_candidate'
+          } else {
+            const errTxt = (await aiRes.text().catch(() => '')).slice(0, 220)
+            lastReason = `http_${aiRes.status}`
+            console.error(`[pro/review-profile] ${model} failed (${aiRes.status}): ${errTxt}`)
           }
-          if (aiRes.status !== 404 && aiRes.status !== 429 && aiRes.status !== 503) break
-        } catch {
-          // Next model
+          if (aiRes.status === 400 || aiRes.status === 403) break
+        } catch (err) {
+          lastReason = err instanceof Error ? err.name : 'fetch_error'
+          console.error(`[pro/review-profile] ${model} exception: ${lastReason}`)
         } finally {
           clearTimeout(timer)
         }
       }
-      return json({ ok: false, review: 'AI reviewer is temporarily busy. Please retry.' }, 503, origin)
+      return json({ ok: false, error: `AI reviewer upstream error (${lastReason}). Please retry in a few seconds.` }, 502, origin)
     }
 
     // 3. Server-gated Paid Cheat-Sheet Packs (NOT bundled in public frontend JS)

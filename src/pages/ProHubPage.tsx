@@ -1,9 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, BookOpen, FileText, LockKeyhole, MessageSquareCode, Printer, Send, Share2, Sparkles } from 'lucide-react'
+import {
+  Award,
+  Bookmark,
+  BookOpen,
+  Check,
+  Copy,
+  FileText,
+  Maximize2,
+  Printer,
+  Search,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Video,
+  X,
+} from 'lucide-react'
+import '../styles/careerHub.css'
 import { FlexCardModal } from '../components/FlexCardModal'
-import { Practice3DShell } from '../components/Practice3DShell'
-import { readVerifiedLearner } from '../components/LearnerAccessGate'
+import { LearnerAccessGate, readVerifiedLearner } from '../components/LearnerAccessGate'
+import { InterviewRoom } from '../components/career/InterviewRoom'
+import { ResumeStudio } from '../components/career/ResumeStudio'
 import { getApiBase } from '../lib/api'
 
 type ProTab = 'cheatsheets' | 'interview' | 'review' | 'transcript'
@@ -16,6 +33,7 @@ type Entitlements = {
 }
 
 type Sheet = { id: string; title: string; lines: string[] }
+
 type Transcript = {
   learner_id: string
   full_name: string
@@ -34,60 +52,69 @@ type Transcript = {
   verify_url: string
 }
 
-type ChatTurn = { role: 'user' | 'assistant'; content: string }
+const SHEET_ACCENTS = ['#ff6b2b', '#ec4899', '#e11d48', '#f59e0b', '#f43f5e', '#fb7185']
 
-function LockedCard({ title, price, copy }: { title: string; price: string; copy: string }) {
-  return (
-    <div className="ps-card" style={{ maxWidth: 540, margin: '28px auto', padding: 28, textAlign: 'center', display: 'grid', gap: 14, justifyItems: 'center' }}>
-      <div style={{ width: 42, height: 42, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'rgba(225,29,72,0.12)', border: '1px solid rgba(225,29,72,0.35)' }}>
-        <LockKeyhole size={18} color="#fb7185" />
-      </div>
-      <div className="ps-badge hard">{price}</div>
-      <h2 style={{ margin: 0, fontSize: 19, fontWeight: 600, color: '#f4f4f5' }}>{title} Locked</h2>
-      <p style={{ margin: 0, fontSize: 13.5, color: '#a1a1aa', lineHeight: 1.6 }}>{copy}</p>
-      <Link to="/pricing" className="ps-btn ps-btn-primary">
-        Pay via UPI &amp; Unlock <ArrowRight size={14} />
-      </Link>
-    </div>
-  )
+function getReadinessTier(xp: number): { tier: string; pct: number } {
+  if (xp >= 2000) return { tier: 'Placement Ready', pct: 100 }
+  if (xp >= 1200) return { tier: 'Interview Ready', pct: 82 }
+  if (xp >= 600) return { tier: 'Builder', pct: 60 }
+  if (xp >= 150) return { tier: 'Rising Learner', pct: 38 }
+  return { tier: 'Kickoff', pct: 20 }
 }
 
-export function ProHubPage() {
-  const session = readVerifiedLearner()
-  const learnerId = session?.learnerId ?? ''
+function CareerHubInner({ learnerId, learnerName }: { learnerId: string; learnerName: string }) {
+  const bookmarkKey = `salticor_sheet_bm_v1_${learnerId}`
 
-  const [tab, setTab] = useState<ProTab>('cheatsheets')
+  const [tab, setTab] = useState<ProTab>('interview')
   const [ent, setEnt] = useState<Entitlements>({
+    freeLaunch: true,
     planTier: 'free',
     proUntil: null,
-    unlocked: { cheatsheets: false, transcript: false, aiTools: false, proAll: false },
+    unlocked: { cheatsheets: true, transcript: true, aiTools: true, proAll: true },
   })
   const [loadingEnt, setLoadingEnt] = useState(true)
 
   // Cheat-sheets
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [sheetsErr, setSheetsErr] = useState('')
-
-  // Mock Interview
-  const [role, setRole] = useState('Full-Stack Developer')
-  const [difficulty, setDifficulty] = useState('Fresher')
-  const [turns, setTurns] = useState<ChatTurn[]>([])
-  const [answerInput, setAnswerInput] = useState('')
-  const [interviewBusy, setInterviewBusy] = useState(false)
-
-  // Resume/GitHub Reviewer
-  const [profileText, setProfileText] = useState('')
-  const [reviewOut, setReviewOut] = useState('')
-  const [reviewBusy, setReviewBusy] = useState(false)
+  const [sheetQuery, setSheetQuery] = useState('')
+  const [bookmarks, setBookmarks] = useState<string[]>([])
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false)
+  const [focusedSheet, setFocusedSheet] = useState<Sheet | null>(null)
 
   // Transcript
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [transcriptErr, setTranscriptErr] = useState('')
   const [showFlex, setShowFlex] = useState(false)
+  const [copiedVerify, setCopiedVerify] = useState(false)
 
   useEffect(() => {
     document.title = 'Career Hub | SALTICOR'
   }, [])
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(bookmarkKey)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) setBookmarks(parsed.filter(x => typeof x === 'string'))
+      }
+    } catch {
+      // ignore
+    }
+  }, [bookmarkKey])
+
+  const toggleBookmark = (id: string) => {
+    setBookmarks(prev => {
+      const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+      try {
+        localStorage.setItem(bookmarkKey, JSON.stringify(next))
+      } catch {
+        // ignore
+      }
+      return next
+    })
+  }
 
   useEffect(() => {
     if (!learnerId) {
@@ -149,252 +176,326 @@ export function ProHubPage() {
       .catch(() => setTranscriptErr('Network error loading transcript.'))
   }, [ent.unlocked.transcript, learnerId, transcript])
 
-  const sendInterviewTurn = async (msg: string) => {
-    if (!learnerId || interviewBusy) return
-    setInterviewBusy(true)
-    const userTurn: ChatTurn = { role: 'user', content: msg }
-    const nextTurns = msg === 'Start the interview with Question 1.' ? [] : [...turns, userTurn]
-    setTurns(nextTurns)
-    setAnswerInput('')
-    try {
-      const apiBase = getApiBase().replace(/\/+$/, '')
-      const res = await fetch(`${apiBase}/api/public/pro/mock-interview`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ learner_id: learnerId, role, difficulty, message: msg, history: nextTurns.slice(-6) }),
-      })
-      const d = (await res.json().catch(() => ({}))) as { reply?: string; error?: string }
-      setTurns(prev => [...prev, { role: 'assistant', content: d.reply || d.error || 'Please retry.' }])
-    } catch {
-      setTurns(prev => [...prev, { role: 'assistant', content: 'Network error contacting AI interviewer.' }])
-    } finally {
-      setInterviewBusy(false)
-    }
-  }
+  const filteredSheets = useMemo(() => {
+    const q = sheetQuery.trim().toLowerCase()
+    return sheets.filter(s => {
+      if (bookmarkedOnly && !bookmarks.includes(s.id)) return false
+      if (!q) return true
+      return s.title.toLowerCase().includes(q) || s.lines.some(ln => ln.toLowerCase().includes(q))
+    })
+  }, [sheets, sheetQuery, bookmarkedOnly, bookmarks])
 
-  const runProfileReview = async () => {
-    if (!learnerId || !profileText.trim() || reviewBusy) return
-    setReviewBusy(true)
-    setReviewOut('')
+  const readiness = getReadinessTier(transcript?.xp_points ?? 0)
+
+  const copyVerifyLink = async () => {
+    if (!transcript?.verify_url) return
     try {
-      const apiBase = getApiBase().replace(/\/+$/, '')
-      const res = await fetch(`${apiBase}/api/public/pro/review-profile`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ learner_id: learnerId, content: profileText.trim() }),
-      })
-      const d = (await res.json().catch(() => ({}))) as { review?: string; error?: string }
-      setReviewOut(d.review || d.error || 'Could not generate review right now.')
+      await navigator.clipboard.writeText(transcript.verify_url)
+      setCopiedVerify(true)
+      setTimeout(() => setCopiedVerify(false), 1600)
     } catch {
-      setReviewOut('Network error contacting AI reviewer.')
-    } finally {
-      setReviewBusy(false)
+      setCopiedVerify(false)
     }
   }
 
   return (
-    <Practice3DShell>
-      <style>{`@media print { .ps-topbar, .ps-controlbar, .no-print { display: none !important; } .print-sheet { background: #fff !important; color: #111 !important; border: 1px solid #cbd5e1 !important; } }`}</style>
-
-      <div className="ps-controlbar">
-        <div className="ps-tabs">
-          {([
-            ['cheatsheets', 'Cheat-Sheets', BookOpen, ent.unlocked.cheatsheets],
-            ['interview', 'AI Mock Interview', MessageSquareCode, ent.unlocked.aiTools],
-            ['review', 'Resume / GitHub Review', Sparkles, ent.unlocked.aiTools],
-            ['transcript', 'Verified Transcript', FileText, ent.unlocked.transcript],
-          ] as const).map(([id, label, Icon, isOpen]) => (
-            <button key={id} type="button" className={`ps-tab${tab === id ? ' is-selected' : ''}`} onClick={() => setTab(id)}>
-              <Icon size={13} /> {label}
-              {!isOpen && <LockKeyhole size={11} color="#71717a" />}
-            </button>
-          ))}
+    <div className="ch-root">
+      {/* Top Bar */}
+      <header className="ch-topbar">
+        <div className="ch-topbar-inner">
+          <Link to="/" className="ch-brand">
+            <span className="ch-brand-dot">S</span>
+            <span>SALTICOR Career Hub</span>
+          </Link>
+          <nav className="ch-nav-links" aria-label="Career Hub navigation">
+            <Link to="/" className="ch-nav-pill">Home</Link>
+            <Link to="/practice" className="ch-nav-pill">Practice</Link>
+            <Link to="/ctf" className="ch-nav-pill">CTF</Link>
+            <Link to="/terminal" className="ch-nav-pill">Studio</Link>
+            <Link to="/leaderboard" className="ch-nav-pill">Leaderboard</Link>
+            <Link to="/placement" className="ch-nav-pill">Placement</Link>
+          </nav>
         </div>
-        <div className="ps-inline-stats">
-          {ent.freeLaunch ? (
-            <span className="ps-badge easy">Free Launch Access · All Tools Unlocked</span>
-          ) : (
-            <>
-              <span className="ps-mono">Plan: {ent.planTier}</span>
-              <Link to="/pricing" className="ps-btn ps-btn-secondary ps-btn-sm">Plans</Link>
-            </>
-          )}
-        </div>
-      </div>
+      </header>
 
-      <div className="ps-container">
-        {loadingEnt ? (
-          <div className="ps-card" style={{ padding: 28, textAlign: 'center', color: '#a1a1aa' }}>
-            Checking verified server entitlements…
+      <main className="ch-wrap">
+        {/* Vibrant Animated Hero Banner */}
+        <section className="ch-hero">
+          <div className="ch-hero-top">
+            <div>
+              <span className="ch-badge" style={{ background: 'rgba(255,255,255,0.22)', color: '#fff', border: '1px solid rgba(255,255,255,0.38)' }}>
+                Free Launch Mode · All 4 Career Studios Unlocked
+              </span>
+              <h1>Welcome back, {transcript?.full_name || learnerName}</h1>
+              <p className="ch-hero-sub">
+                Learner ID <strong className="ch-mono">{learnerId}</strong> · Build an ATS-ready resume, practice voice HR interviews with live CV grilling, revise fast, and showcase your official credential.
+              </p>
+            </div>
+            <div className="ch-meter-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700 }}>
+                <span>Career Readiness</span>
+                <span>{readiness.pct}%</span>
+              </div>
+              <div className="ch-meter-track">
+                <div className="ch-meter-fill" style={{ width: `${readiness.pct}%` }} />
+              </div>
+              <div style={{ fontSize: 11.5, opacity: 0.92 }}>
+                Tier: <strong>{readiness.tier}</strong> · {transcript?.xp_points ?? 0} Verified XP
+              </div>
+            </div>
           </div>
+
+          <div className="ch-quick-grid">
+            {([
+              ['interview', 'HR Interview Room', 'Voice + Animated Avatar', Video],
+              ['review', 'ATS Resume Studio', '4 Templates + AI Score', Sparkles],
+              ['cheatsheets', 'Cheat-Sheet Packs', 'Searchable A4 Sheets', BookOpen],
+              ['transcript', 'Official Transcript', 'SLC-VERIFIED Certificate', Award],
+            ] as const).map(([id, title, sub, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                className={`ch-quick-card${tab === id ? ' is-current' : ''}`}
+                onClick={() => setTab(id)}
+              >
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 800 }}>
+                  <Icon size={15} /> {title}
+                </div>
+                <span style={{ fontSize: 12, opacity: 0.88 }}>{sub}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Main Studio Body */}
+        {loadingEnt ? (
+          <div className="ch-card" style={{ padding: 36, textAlign: 'center', color: 'var(--ch-muted)', fontWeight: 600 }}>
+            Preparing your Career Hub studio…
+          </div>
+        ) : tab === 'interview' ? (
+          <InterviewRoom learnerId={learnerId} learnerName={transcript?.full_name || learnerName} />
+        ) : tab === 'review' ? (
+          <ResumeStudio learnerId={learnerId} learnerName={transcript?.full_name || learnerName} />
         ) : tab === 'cheatsheets' ? (
-          !ent.unlocked.cheatsheets ? (
-            <LockedCard
-              title="Printable Cheat-Sheet Packs"
-              price="From ₹19"
-              copy="Unlock concise, A4-printable revision sheets covering Python, C, DSA, Linux, SQL, and Cybersecurity — fetched securely only after payment approval."
-            />
-          ) : (
-            <div style={{ display: 'grid', gap: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} className="no-print">
-                <h1 style={{ margin: 0, fontSize: 20 }}>A4 Cheat-Sheet Packs</h1>
-                <button type="button" className="ps-btn ps-btn-primary ps-btn-sm" onClick={() => window.print()}>
+          <div style={{ display: 'grid', gap: 16 }}>
+            <div className="ch-card no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'center', padding: 14 }}>
+              <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 380 }}>
+                <Search size={15} color="#ec4899" style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }} />
+                <input
+                  className="ch-input"
+                  style={{ paddingLeft: 34 }}
+                  value={sheetQuery}
+                  onChange={e => setSheetQuery(e.target.value)}
+                  placeholder="Search commands, formulas, or topics…"
+                />
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <button
+                  type="button"
+                  className={`ch-btn ch-btn-sm ${bookmarkedOnly ? 'ch-btn-primary' : 'ch-btn-soft'}`}
+                  onClick={() => setBookmarkedOnly(v => !v)}
+                >
+                  <Bookmark size={13} /> Saved ({bookmarks.length})
+                </button>
+                <button type="button" className="ch-btn ch-btn-primary ch-btn-sm" onClick={() => window.print()}>
                   <Printer size={13} /> Print / Save PDF
                 </button>
               </div>
-              {sheetsErr && <div className="ps-nested" style={{ color: '#fb7185' }}>{sheetsErr}</div>}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
-                {sheets.map(s => (
-                  <div key={s.id} className="ps-card print-sheet" style={{ padding: 16, display: 'grid', gap: 8 }}>
-                    <div style={{ fontSize: 15, fontWeight: 700 }}>{s.title}</div>
-                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.6, color: '#d4d4d8' }}>
-                      {s.lines.map((ln, idx) => (
-                        <li key={idx}>{ln}</li>
+            </div>
+
+            {sheetsErr && (
+              <div className="ch-card" style={{ color: '#be123c', fontWeight: 600 }}>{sheetsErr}</div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+              {filteredSheets.map((s, idx) => {
+                const isBm = bookmarks.includes(s.id)
+                const accent = SHEET_ACCENTS[idx % SHEET_ACCENTS.length]
+                return (
+                  <article
+                    key={s.id}
+                    className="ch-sheet-card"
+                    style={{ ['--sheet-accent' as string]: accent }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#18181b' }}>{s.title}</h3>
+                      <div style={{ display: 'flex', gap: 6 }} className="no-print">
+                        <button
+                          type="button"
+                          onClick={() => toggleBookmark(s.id)}
+                          aria-label="Bookmark cheat-sheet"
+                          style={{ border: 'none', background: isBm ? '#fff1f2' : '#f4f4f5', color: isBm ? '#e11d48' : '#71717a', width: 30, height: 30, borderRadius: 8, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+                        >
+                          <Bookmark size={14} fill={isBm ? '#e11d48' : 'none'} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFocusedSheet(s)}
+                          aria-label="Expand cheat-sheet"
+                          style={{ border: 'none', background: '#f4f4f5', color: '#52525b', width: 30, height: 30, borderRadius: 8, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+                        >
+                          <Maximize2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.65, color: '#3f3f46' }}>
+                      {s.lines.map((ln, li) => (
+                        <li key={li}>{ln}</li>
                       ))}
                     </ul>
-                  </div>
-                ))}
-              </div>
+                  </article>
+                )
+              })}
             </div>
-          )
-        ) : tab === 'interview' ? (
-          !ent.unlocked.aiTools ? (
-            <LockedCard
-              title="AI Mock Interviewer"
-              price="From ₹39"
-              copy="Practice real multi-turn technical interviews with instant X/10 scoring and constructive feedback for Full-Stack, Python, Cybersecurity, and C/DSA roles."
-            />
-          ) : (
-            <div className="ps-card" style={{ padding: 20, display: 'grid', gap: 14 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <select className="ps-select" value={role} onChange={e => setRole(e.target.value)}>
-                    <option>Full-Stack Developer</option>
-                    <option>Python Developer</option>
-                    <option>Cybersecurity Analyst</option>
-                    <option>C / DSA Fresher</option>
-                  </select>
-                  <select className="ps-select" value={difficulty} onChange={e => setDifficulty(e.target.value)}>
-                    <option>Fresher</option>
-                    <option>Internship</option>
-                    <option>Entry SDE</option>
-                  </select>
-                </div>
-                <button type="button" className="ps-btn ps-btn-primary ps-btn-sm" disabled={interviewBusy} onClick={() => void sendInterviewTurn('Start the interview with Question 1.')}>
-                  Start New Interview
-                </button>
-              </div>
-              <div style={{ minHeight: 220, maxHeight: 420, overflowY: 'auto', display: 'grid', gap: 10, padding: 12, background: '#14171d', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)' }}>
-                {turns.length === 0 ? (
-                  <div style={{ color: '#71717a', fontSize: 13 }}>Click “Start New Interview” to begin Question 1.</div>
-                ) : (
-                  turns.map((t, i) => (
-                    <div key={i} style={{ padding: '9px 12px', borderRadius: 7, background: t.role === 'user' ? 'rgba(225,29,72,0.14)' : '#0e1014', whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.55 }}>
-                      <strong style={{ fontSize: 11, color: '#a1a1aa', display: 'block', marginBottom: 3 }}>{t.role === 'user' ? 'You' : 'Interviewer'}</strong>
-                      {t.content}
-                    </div>
-                  ))
-                )}
-              </div>
-              <form
-                onSubmit={e => {
-                  e.preventDefault()
-                  if (answerInput.trim()) void sendInterviewTurn(answerInput.trim())
-                }}
-                style={{ display: 'flex', gap: 8 }}
-              >
-                <input className="ps-input" style={{ flex: 1, padding: '0 12px' }} value={answerInput} onChange={e => setAnswerInput(e.target.value)} placeholder="Type your interview answer…" />
-                <button type="submit" className="ps-btn ps-btn-primary" disabled={interviewBusy || !answerInput.trim()}>
-                  <Send size={14} /> Send
-                </button>
-              </form>
-            </div>
-          )
-        ) : tab === 'review' ? (
-          !ent.unlocked.aiTools ? (
-            <LockedCard
-              title="AI Resume & GitHub Reviewer"
-              price="From ₹39"
-              copy="Paste resume text, project notes, or GitHub README details to receive an estimated ATS score, top red flags, and crisp bullet rewrites."
-            />
-          ) : (
-            <div className="ps-card" style={{ padding: 20, display: 'grid', gap: 12 }}>
-              <textarea
-                rows={7}
-                className="ps-editor-textarea"
-                style={{ borderRadius: 8, border: '1px solid rgba(255,255,255,0.09)', minHeight: 170 }}
-                value={profileText}
-                onChange={e => setProfileText(e.target.value)}
-                placeholder="Paste your resume bullets, GitHub bio, or project summary…"
-              />
-              <div>
-                <button type="button" className="ps-btn ps-btn-primary" disabled={reviewBusy || !profileText.trim()} onClick={() => void runProfileReview()}>
-                  <Sparkles size={14} /> {reviewBusy ? 'Reviewing…' : 'Review My Profile'}
-                </button>
-              </div>
-              {reviewOut && (
-                <div className="ps-nested" style={{ whiteSpace: 'pre-wrap', fontSize: 13.5, lineHeight: 1.65, color: '#e4e4e7' }}>
-                  {reviewOut}
-                </div>
-              )}
-            </div>
-          )
-        ) : !ent.unlocked.transcript ? (
-          <LockedCard
-            title="SLC-VERIFIED Transcript"
-            price="From ₹29"
-            copy="Generate a printable, verified proof-of-work transcript pulling your live XP, solved count, CTF score, and campus squad straight from Supabase."
-          />
-        ) : (
-          <div className="ps-card print-sheet" style={{ padding: 26, display: 'grid', gap: 16, maxWidth: 760, margin: '0 auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <div>
-                <div className="ps-mono" style={{ fontSize: 11, color: '#e11d48', letterSpacing: 1.2 }}>SLC-VERIFIED PROOF OF WORK</div>
-                <h1 style={{ margin: '4px 0 0', fontSize: 22 }}>{transcript?.full_name || session?.name}</h1>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }} className="no-print">
-                <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => setShowFlex(true)}>
-                  <Share2 size={13} /> Share Card
-                </button>
-                <button type="button" className="ps-btn ps-btn-primary ps-btn-sm" onClick={() => window.print()}>
-                  <Printer size={13} /> Print / Save PDF
-                </button>
-              </div>
-            </div>
-            {transcriptErr && <div style={{ color: '#fb7185' }}>{transcriptErr}</div>}
-            {transcript && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, fontFamily: 'JetBrains Mono, monospace', fontSize: 12.5 }}>
-                <div className="ps-nested"><div style={{ color: '#71717a', fontSize: 10.5 }}>LEARNER ID</div><div style={{ fontWeight: 700, marginTop: 4 }}>{transcript.learner_id}</div></div>
-                <div className="ps-nested"><div style={{ color: '#71717a', fontSize: 10.5 }}>TOTAL XP</div><div style={{ fontWeight: 700, marginTop: 4 }}>{transcript.xp_points} XP</div></div>
-                <div className="ps-nested"><div style={{ color: '#71717a', fontSize: 10.5 }}>PRACTICE SOLVED</div><div style={{ fontWeight: 700, marginTop: 4 }}>{transcript.practice_solved_count} Qs</div></div>
-                <div className="ps-nested"><div style={{ color: '#71717a', fontSize: 10.5 }}>CTF XP</div><div style={{ fontWeight: 700, marginTop: 4 }}>{transcript.ctf_xp} XP</div></div>
-                <div className="ps-nested"><div style={{ color: '#71717a', fontSize: 10.5 }}>TRACK / LEVEL</div><div style={{ marginTop: 4 }}>{transcript.department} ({transcript.level})</div></div>
-                <div className="ps-nested"><div style={{ color: '#71717a', fontSize: 10.5 }}>SEAL</div><div style={{ marginTop: 4 }}>{transcript.focus_verified ? 'FOCUS-VERIFIED' : 'STANDARD'}</div></div>
-              </div>
-            )}
-            {transcript && (
-              <div className="ps-mono" style={{ fontSize: 11, color: '#71717a' }}>
-                Verify publicly at: {transcript.verify_url} · Generated {new Date(transcript.generated_at).toLocaleDateString()}
+            {filteredSheets.length === 0 && !sheetsErr && (
+              <div className="ch-card" style={{ textAlign: 'center', color: 'var(--ch-muted)' }}>
+                No cheat-sheets matched your filter.
               </div>
             )}
           </div>
+        ) : (
+          /* Official Animated SLC-VERIFIED Transcript Certificate */
+          <div style={{ maxWidth: 860, width: '100%', margin: '0 auto', display: 'grid', gap: 16 }}>
+            {transcriptErr && <div className="ch-card" style={{ color: '#be123c' }}>{transcriptErr}</div>}
+
+            <div className="ch-cert-frame ch-print-only-area">
+              <div className="ch-cert-inner">
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 14, borderBottom: '1px solid var(--ch-border)', paddingBottom: 16 }}>
+                  <div>
+                    <div className="ch-badge ch-badge-grad" style={{ marginBottom: 8 }}>
+                      <ShieldCheck size={13} /> SLC-VERIFIED OFFICIAL CREDENTIAL
+                    </div>
+                    <h2 style={{ margin: 0, fontSize: 'clamp(1.45rem, 3vw, 2rem)', fontWeight: 900, letterSpacing: -0.5 }}>
+                      {transcript?.full_name || learnerName}
+                    </h2>
+                    <div style={{ fontSize: 13.5, color: 'var(--ch-muted)', marginTop: 4 }}>
+                      {transcript?.department || 'Technology Track'} · {transcript?.level || 'Verified Learner'}
+                      {transcript?.college_squad ? ` · ${transcript.college_squad}` : ''}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      width: 82,
+                      height: 82,
+                      borderRadius: '50%',
+                      background: 'var(--ch-grad)',
+                      color: '#fff',
+                      display: 'grid',
+                      placeItems: 'center',
+                      textAlign: 'center',
+                      boxShadow: '0 12px 28px -10px rgba(236,72,153,0.6)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <div>
+                      <Award size={26} />
+                      <div className="ch-mono" style={{ fontSize: 9, fontWeight: 800, letterSpacing: 0.6 }}>VERIFIED</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+                  {[
+                    ['LEARNER ID', transcript?.learner_id || learnerId],
+                    ['TOTAL XP', `${transcript?.xp_points ?? 0} XP`],
+                    ['PRACTICE SOLVED', `${transcript?.practice_solved_count ?? 0} Qs`],
+                    ['CTF XP', `${transcript?.ctf_xp ?? 0} XP`],
+                    ['READINESS TIER', readiness.tier],
+                    ['INTEGRITY SEAL', transcript?.focus_verified ? 'FOCUS-VERIFIED' : 'STANDARD'],
+                  ].map(([label, val]) => (
+                    <div
+                      key={label}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 12,
+                        background: '#fff7f4',
+                        border: '1px solid var(--ch-border)',
+                      }}
+                    >
+                      <div className="ch-mono" style={{ fontSize: 10, fontWeight: 700, color: '#be123c', letterSpacing: 0.8 }}>{label}</div>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: '#18181b', marginTop: 4 }}>{val}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingTop: 12, borderTop: '1px solid var(--ch-border)' }}>
+                  <div className="ch-mono" style={{ fontSize: 11.5, color: 'var(--ch-soft)', wordBreak: 'break-all' }}>
+                    Verify publicly: {transcript?.verify_url || 'https://salticor-website.uttakaladeba-codes.workers.dev/verify-batch'}
+                    {transcript?.generated_at ? ` · Issued ${new Date(transcript.generated_at).toLocaleDateString()}` : ''}
+                  </div>
+                  <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    <button type="button" className="ch-btn ch-btn-soft ch-btn-sm" onClick={() => void copyVerifyLink()}>
+                      {copiedVerify ? <Check size={13} /> : <Copy size={13} />}
+                      {copiedVerify ? 'Copied!' : 'Copy Verify Link'}
+                    </button>
+                    <button type="button" className="ch-btn ch-btn-soft ch-btn-sm" onClick={() => setShowFlex(true)}>
+                      <Share2 size={13} /> Share Flex Card
+                    </button>
+                    <button type="button" className="ch-btn ch-btn-primary ch-btn-sm" onClick={() => window.print()}>
+                      <Printer size={13} /> Print Official Certificate PDF
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
-      </div>
+      </main>
+
+      {/* Cheat-Sheet Focus Modal */}
+      {focusedSheet && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setFocusedSheet(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(24,24,27,0.55)', backdropFilter: 'blur(6px)', display: 'grid', placeItems: 'center', padding: 16 }}
+        >
+          <div className="ch-card" onClick={e => e.stopPropagation()} style={{ maxWidth: 640, width: '100%', maxHeight: '85vh', overflowY: 'auto', display: 'grid', gap: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <FileText size={18} color="#e11d48" />
+                <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{focusedSheet.title}</h2>
+              </div>
+              <button type="button" className="ch-btn ch-btn-soft ch-btn-sm" onClick={() => setFocusedSheet(null)}>
+                <X size={14} /> Close
+              </button>
+            </div>
+            <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14.5, lineHeight: 1.8, color: '#27272a' }}>
+              {focusedSheet.lines.map((ln, idx) => (
+                <li key={idx}>{ln}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {showFlex && transcript && (
         <FlexCardModal
           payload={{
-            title: 'SLC-VERIFIED Profile',
+            title: 'SLC-VERIFIED Official Transcript',
             subtitle: `${transcript.department} · ${transcript.practice_solved_count} Qs Solved`,
             metricLabel: 'Verified XP',
             metricValue: `${transcript.xp_points} XP`,
             learnerId: transcript.learner_id,
             learnerName: transcript.full_name,
             squad: transcript.college_squad || undefined,
-            accent: '#38bdf8',
+            accent: '#e11d48',
           }}
           onClose={() => setShowFlex(false)}
         />
       )}
-    </Practice3DShell>
+    </div>
+  )
+}
+
+export function ProHubPage() {
+  const [session, setSession] = useState(() => readVerifiedLearner())
+
+  return (
+    <LearnerAccessGate session={session} onVerified={next => setSession(next)}>
+      {session?.learnerId ? (
+        <CareerHubInner learnerId={session.learnerId} learnerName={session.name || 'Verified Learner'} />
+      ) : null}
+    </LearnerAccessGate>
   )
 }

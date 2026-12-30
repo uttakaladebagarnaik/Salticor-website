@@ -127,6 +127,22 @@ function Header() {
         <div className="header-actions">
           <Link
             className="header-login"
+            to="/pro"
+            title="Career Hub — Resume Studio, Voice HR Interview & Transcript"
+            style={{
+              color: '#ffffff',
+              background: 'linear-gradient(135deg, #ff6b2b 0%, #ec4899 52%, #e11d48 100%)',
+              border: '1px solid rgba(255,255,255,0.35)',
+              boxShadow: '0 4px 16px rgba(236,72,153,0.35)',
+              padding: '6px 12px',
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            Career Hub <ArrowUpRight size={13} />
+          </Link>
+          <Link
+            className="header-login"
             to="/practice"
             target="_blank"
             rel="noopener noreferrer"
@@ -200,6 +216,10 @@ function Header() {
               Placement
               <ArrowUpRight size={14} />
             </Link>
+            <Link to="/pro" style={{ color: '#fda4af', fontWeight: 700 }}>
+              Career Hub
+              <ArrowUpRight size={14} />
+            </Link>
             <Link to="/practice" target="_blank" rel="noopener noreferrer">
               Practice Arena
               <ArrowUpRight size={14} />
@@ -244,6 +264,10 @@ function Footer() {
             <Link to="/pricing">Plans</Link>
             <Link to="/verify-batch">Bulk Verify</Link>
             <Link to="/join" target="_blank" rel="noopener noreferrer">Join</Link>
+            <Link to="/pro" style={{ color: '#fda4af', fontWeight: 700 }}>
+              Career Hub
+              <ArrowUpRight size={14} />
+            </Link>
             <Link to="/practice" target="_blank" rel="noopener noreferrer">Practice Arena</Link>
             <Link to="/verify">Verify Member ID</Link>
             <Link to="/contact">Contact</Link>
