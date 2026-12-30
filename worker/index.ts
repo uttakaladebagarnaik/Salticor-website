@@ -2548,6 +2548,77 @@ Instructions:
       return json({ ok: true }, 200, origin)
     }
 
+    // Public rate-limited multi-language compiler proxy (C / C++ / Java) via Wandbox (strict ₹0 budget)
+    if (request.method === 'POST' && path === '/api/public/run-code') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`run-code-ip:${ip}`, 15, 10 * 60 * 1000)) {
+        return json({ ok: false, stdout: '', stderr: 'Rate limit reached (15 runs / 10 min). Try again shortly.', exitCode: 1 }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        language?: string
+        code?: string
+        stdin?: string
+      }
+      const language = String(body.language ?? '').toLowerCase()
+      const code = String(body.code ?? '')
+      const stdin = String(body.stdin ?? '').slice(0, 4096)
+
+      if (!['c', 'cpp', 'java'].includes(language)) {
+        return json({ ok: false, stdout: '', stderr: 'Unsupported language. Use c, cpp, or java.', exitCode: 1 }, 400, origin)
+      }
+      if (!code.trim() || code.length > 16384) {
+        return json({ ok: false, stdout: '', stderr: 'Code must be between 1 and 16,384 bytes.', exitCode: 1 }, 400, origin)
+      }
+
+      const compilerMap: Record<string, string> = {
+        c: 'gcc-head-c',
+        cpp: 'gcc-head',
+        java: 'openjdk-head',
+      }
+      const endpoint = ((env as unknown as { CODE_RUNNER_URL?: string }).CODE_RUNNER_URL || 'https://wandbox.org/api/compile.json').trim()
+
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 8000)
+      try {
+        const upRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            compiler: compilerMap[language],
+            code,
+            stdin,
+            save: false,
+          }),
+        })
+        if (!upRes.ok) {
+          return json({ ok: false, stdout: '', stderr: `Compiler service returned HTTP ${upRes.status}. Please retry.`, exitCode: 1 }, 502, origin)
+        }
+        const data = (await upRes.json().catch(() => ({}))) as {
+          program_output?: string
+          program_error?: string
+          compiler_error?: string
+          status?: string
+        }
+        const stderr = [data.compiler_error, data.program_error].filter(Boolean).join('\n').trim()
+        const exitCode = Number(data.status ?? (stderr && !data.program_output ? 1 : 0))
+        return json(
+          {
+            ok: true,
+            stdout: String(data.program_output ?? ''),
+            stderr,
+            exitCode: Number.isFinite(exitCode) ? exitCode : 0,
+          },
+          200,
+          origin,
+        )
+      } catch {
+        return json({ ok: false, stdout: '', stderr: 'Compiler service timed out or is unreachable.', exitCode: 1 }, 504, origin)
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
     return json({ error: 'Route not found' }, 404, origin)
   },
 }

@@ -1,3 +1,5 @@
+import { runCompiledLanguage, runJavaScriptCode, runPythonCode } from './codeRunner'
+
 export type VFile = {
   type: 'file'
   content: string
@@ -99,7 +101,8 @@ export function createInitialTerminalState(): TerminalState {
 export const COMMAND_LIST = [
   'help', 'clear', 'pwd', 'ls', 'cd', 'cat', 'head', 'tail', 'grep', 'wc',
   'echo', 'whoami', 'uname', 'date', 'history', 'mkdir', 'touch', 'rm',
-  'chmod', 'base64', 'hex', 'rot13', 'sha256',
+  'chmod', 'base64', 'hex', 'rot13', 'sha256', 'node', 'python', 'python3',
+  'gcc', 'g++', 'java',
 ]
 
 function normalizePath(cwd: string, raw: string): string {
@@ -183,7 +186,8 @@ async function execSingle(
         '  Files/Logs: cat, head [-n N], tail [-n N], grep [-i] <pat>, wc [-l]',
         '  System:     echo, whoami, uname [-a], date, history, chmod, clear',
         '  Crypto:     base64 [-d] <txt>, hex <bytes>, rot13 <txt>, sha256 <txt>',
-        '  Pipes:      cmd1 | cmd2  (single-stage pipe supported)',
+        '  Run Code:   node <file.js>, python <file.py>, gcc <file.c>, g++ <file.cpp>, java <Main.java>',
+        '  Redirect:   cmd file < input.txt   |   cmd1 | cmd2',
       ].join('\n'),
     }
   }
@@ -343,6 +347,40 @@ async function execSingle(
     } catch {
       return { state, output: 'sha256: Web Crypto unavailable' }
     }
+  }
+
+  if (cmd === 'node' || cmd === 'python' || cmd === 'python3' || cmd === 'gcc' || cmd === 'g++' || cmd === 'java') {
+    const redirIdx = args.indexOf('<')
+    let fileArg: string | undefined
+    let stdinText = stdin ?? ''
+    if (redirIdx !== -1) {
+      fileArg = args.slice(0, redirIdx).find(a => !a.startsWith('-'))
+      const inFile = args[redirIdx + 1]
+      if (inFile) {
+        const ip = normalizePath(state.cwd, inFile)
+        const inNode = state.fs[ip]
+        if (!inNode || inNode.type !== 'file') {
+          return { state, output: `${cmd}: ${inFile}: No such input file` }
+        }
+        stdinText = inNode.content
+      }
+    } else {
+      fileArg = args.find(a => !a.startsWith('-'))
+    }
+    if (!fileArg) return { state, output: `${cmd}: usage: ${cmd} <source-file> [< input.txt]` }
+    const p = normalizePath(state.cwd, fileArg)
+    const node = state.fs[p]
+    if (!node || node.type !== 'file') return { state, output: `${cmd}: ${fileArg}: No such file` }
+
+    const res =
+      cmd === 'node'
+        ? runJavaScriptCode(node.content)
+        : cmd === 'python' || cmd === 'python3'
+        ? await runPythonCode(node.content)
+        : await runCompiledLanguage(cmd === 'gcc' ? 'c' : cmd === 'g++' ? 'cpp' : 'java', node.content, stdinText)
+
+    const combined = [res.stdout, res.stderr].filter(Boolean).join(res.stdout && res.stderr ? '\n' : '')
+    return { state, output: combined || (res.exitCode === 0 ? '(finished with no output)' : `Exited with code ${res.exitCode}`) }
   }
 
   return { state, output: `Command not found: ${cmd}. Type 'help' for available commands.` }
