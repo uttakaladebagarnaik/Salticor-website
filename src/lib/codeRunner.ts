@@ -45,8 +45,10 @@ type PyodideInstance = {
 }
 
 let pyodidePromise: Promise<PyodideInstance> | null = null
+let pyodideCdnFailed = false
 
 function loadPyodideFromCdn(onStatus?: (msg: string) => void): Promise<PyodideInstance> {
+  if (pyodideCdnFailed) return Promise.reject(new Error('Pyodide CDN previously failed in this session.'))
   if (pyodidePromise) return pyodidePromise
   pyodidePromise = new Promise<PyodideInstance>((resolve, reject) => {
     onStatus?.('Loading Python runtime (Pyodide, cached after first run)…')
@@ -55,12 +57,16 @@ function loadPyodideFromCdn(onStatus?: (msg: string) => void): Promise<PyodideIn
     }
     const init = () => {
       if (!w.loadPyodide) {
+        pyodideCdnFailed = true
         reject(new Error('Pyodide failed to initialize.'))
         return
       }
       w.loadPyodide({ indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/' })
         .then(resolve)
-        .catch(reject)
+        .catch(err => {
+          pyodideCdnFailed = true
+          reject(err)
+        })
     }
     if (w.loadPyodide) {
       init()
@@ -70,9 +76,11 @@ function loadPyodideFromCdn(onStatus?: (msg: string) => void): Promise<PyodideIn
     script.src = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js'
     script.async = true
     script.onload = init
-    script.onerror = () => {
+    script.onerror = ev => {
       pyodidePromise = null
-      reject(new Error('Could not load Python CDN runtime. Check your connection.'))
+      pyodideCdnFailed = true
+      console.warn('[SALTICOR Studio] Pyodide CDN load error:', ev)
+      reject(new Error('Pyodide CDN blocked or unreachable.'))
     }
     document.head.appendChild(script)
   })
@@ -82,20 +90,24 @@ function loadPyodideFromCdn(onStatus?: (msg: string) => void): Promise<PyodideIn
 export async function runPythonCode(code: string, onStatus?: (msg: string) => void): Promise<RunResult> {
   const out: string[] = []
   const err: string[] = []
-  try {
-    const py = await loadPyodideFromCdn(onStatus)
-    py.setStdout({ batched: line => out.push(line) })
-    py.setStderr({ batched: line => err.push(line) })
-    await py.runPythonAsync(code)
-    return { stdout: out.join('\n'), stderr: err.join('\n'), exitCode: 0 }
-  } catch (e) {
-    err.push(e instanceof Error ? e.message : String(e))
-    return { stdout: out.join('\n'), stderr: err.join('\n'), exitCode: 1 }
+  if (!pyodideCdnFailed) {
+    try {
+      const py = await loadPyodideFromCdn(onStatus)
+      py.setStdout({ batched: line => out.push(line) })
+      py.setStderr({ batched: line => err.push(line) })
+      await py.runPythonAsync(code)
+      return { stdout: out.join('\n'), stderr: err.join('\n'), exitCode: 0 }
+    } catch (e) {
+      console.warn('[SALTICOR Studio] Falling back to Worker Python runner:', e)
+      onStatus?.('Using cloud Python fallback…')
+    }
   }
+  // Reliable fallback via Worker compiler proxy
+  return runCompiledLanguage('python', code, '')
 }
 
 export async function runCompiledLanguage(
-  language: 'c' | 'cpp' | 'java',
+  language: 'c' | 'cpp' | 'java' | 'python',
   code: string,
   stdin = '',
 ): Promise<RunResult> {

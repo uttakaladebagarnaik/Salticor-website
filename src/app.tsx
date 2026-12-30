@@ -39,6 +39,7 @@ import { foundingMembers, type PublicMember } from './data/members'
 import { corePrinciples, departmentsList, heroDomainHighlights, milestoneTracks } from './data/site'
 import { BootLoader, CyberReveal, ScrollProgressBar, TiltCard, WebParticlesCanvas } from './components/CyberFX'
 import { HangingSpider } from './components/HangingSpider'
+import { DailyCyberSprint } from './components/DailyCyberSprint'
 import { VerifyPage } from './pages/VerifyPage'
 import { InviteAcceptPage } from './pages/InviteAcceptPage'
 const MemberPortal = lazy(() => import('./pages/MemberPortal').then(m => ({ default: m.MemberPortal })))
@@ -573,6 +574,8 @@ function Home() {
           </div>
         </div>
       </section>
+
+      <DailyCyberSprint />
 
       <section className="cyber-section">
         <div className="wrap">

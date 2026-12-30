@@ -2563,8 +2563,8 @@ Instructions:
       const code = String(body.code ?? '')
       const stdin = String(body.stdin ?? '').slice(0, 4096)
 
-      if (!['c', 'cpp', 'java'].includes(language)) {
-        return json({ ok: false, stdout: '', stderr: 'Unsupported language. Use c, cpp, or java.', exitCode: 1 }, 400, origin)
+      if (!['c', 'cpp', 'java', 'python'].includes(language)) {
+        return json({ ok: false, stdout: '', stderr: 'Unsupported language. Use c, cpp, java, or python.', exitCode: 1 }, 400, origin)
       }
       if (!code.trim() || code.length > 16384) {
         return json({ ok: false, stdout: '', stderr: 'Code must be between 1 and 16,384 bytes.', exitCode: 1 }, 400, origin)
@@ -2574,6 +2574,7 @@ Instructions:
         c: 'gcc-head-c',
         cpp: 'gcc-head',
         java: 'openjdk-head',
+        python: 'cpython-head',
       }
       const endpoint = ((env as unknown as { CODE_RUNNER_URL?: string }).CODE_RUNNER_URL || 'https://wandbox.org/api/compile.json').trim()
 
@@ -2700,6 +2701,50 @@ Instructions:
         200,
         origin,
       )
+    }
+
+    // Public rate-limited Campus Wars squad update for verified learners (non-PII display label only)
+    if (request.method === 'POST' && path === '/api/public/set-squad') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`set-squad-ip:${ip}`, 15, 10 * 60 * 1000)) {
+        return json({ ok: false, error: 'Too many requests. Please wait a moment.' }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        learner_id?: string
+        college_squad?: string
+      }
+      const learnerId = String(body.learner_id ?? '').trim().toUpperCase()
+      const squad = String(body.college_squad ?? '').replace(/\s+/g, ' ').trim().slice(0, 48)
+      if (!/^SLC-LRN-\d{4,}$/.test(learnerId)) {
+        return json({ ok: false, error: 'Invalid learner ID format.' }, 400, origin)
+      }
+      if (squad.length < 2) {
+        return json({ ok: false, error: 'Squad / College name must be at least 2 characters.' }, 400, origin)
+      }
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return json({ ok: false, error: 'Squad service unavailable.' }, 503, origin)
+      }
+      const patchUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=eq.${encodeURIComponent(learnerId)}&status=eq.active`
+      const dbRes = await fetch(patchUrl, {
+        method: 'PATCH',
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({ college_squad: squad }),
+      })
+      if (!dbRes.ok) {
+        const msg = await dbRes.text().catch(() => '')
+        if (msg.includes('college_squad')) {
+          return json({ ok: false, error: 'College squad migration not applied yet.' }, 503, origin)
+        }
+        return json({ ok: false, error: 'Could not update squad right now.' }, 502, origin)
+      }
+      const rows = (await dbRes.json().catch(() => [])) as Array<{ learner_id?: string; college_squad?: string }>
+      if (!rows[0]) return json({ ok: false, error: 'Verified learner not found.' }, 404, origin)
+      return json({ ok: true, learner_id: learnerId, college_squad: rows[0].college_squad ?? squad }, 200, origin)
     }
 
     return json({ error: 'Route not found' }, 404, origin)

@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react'
 import { supabase } from '../supabase'
+import { getApiBase } from '../lib/api'
+import { readVerifiedLearner } from '../components/LearnerAccessGate'
 
 type LeaderboardEntry = {
   rank: number
@@ -28,6 +30,7 @@ type LeaderboardEntry = {
   practice_xp?: number
   practice_solved_count?: number
   ctf_xp?: number
+  college_squad?: string | null
   photo_data_url: string | null
 }
 
@@ -133,6 +136,11 @@ export function LeaderboardPage() {
   const [rows, setRows] = useState<LeaderboardEntry[]>([])
   const [dept, setDept] = useState('')
   const [subtrackFilter, setSubtrackFilter] = useState('')
+  const [squadFilter, setSquadFilter] = useState('')
+  const [squadInput, setSquadInput] = useState('')
+  const [squadMsg, setSquadMsg] = useState('')
+  const [squadBusy, setSquadBusy] = useState(false)
+  const localLearner = useMemo(readVerifiedLearner, [])
   const [focusOnly, setFocusOnly] = useState(false)
   const [sortBy, setSortBy] = useState<SortMode>('xp')
   const [query, setQuery] = useState('')
@@ -194,13 +202,44 @@ export function LeaderboardPage() {
     return { total, focusCount, topXp, topScore }
   }, [rows])
 
+  const squads = useMemo(() => {
+    const s = new Set<string>()
+    for (const r of rows) {
+      if (r.college_squad?.trim()) s.add(r.college_squad.trim())
+    }
+    return Array.from(s).sort()
+  }, [rows])
+
+  const topSquads = useMemo(() => {
+    const hasSquads = rows.some(r => r.college_squad?.trim())
+    const map = new Map<string, { name: string; members: number; xp: number }>()
+    for (const r of rows) {
+      const label = hasSquads
+        ? r.college_squad?.trim() || 'Independent'
+        : r.subtrack?.trim() || r.department
+      const cur = map.get(label) ?? { name: label, members: 0, xp: 0 }
+      cur.members += 1
+      cur.xp += Number(r.xp_points ?? 0)
+      map.set(label, cur)
+    }
+    return {
+      isCollegeMode: hasSquads,
+      list: Array.from(map.values()).sort((a, b) => b.xp - a.xp).slice(0, 4),
+    }
+  }, [rows])
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     const list = rows.filter(r => {
       if (subtrackFilter && (r.subtrack ?? '').trim() !== subtrackFilter) return false
+      if (squadFilter && (r.college_squad ?? '').trim() !== squadFilter) return false
       if (focusOnly && !r.focus_verified) return false
       if (!q) return true
-      return r.full_name.toLowerCase().includes(q) || r.learner_id.toLowerCase().includes(q)
+      return (
+        r.full_name.toLowerCase().includes(q) ||
+        r.learner_id.toLowerCase().includes(q) ||
+        (r.college_squad ?? '').toLowerCase().includes(q)
+      )
     })
     return [...list].sort((a, b) => {
       if (sortBy === 'score') return Number(b.score_percentage ?? 0) - Number(a.score_percentage ?? 0) || b.xp_points - a.xp_points
@@ -212,9 +251,38 @@ export function LeaderboardPage() {
   const resetFilters = () => {
     setDept('')
     setSubtrackFilter('')
+    setSquadFilter('')
     setFocusOnly(false)
     setSortBy('xp')
     setQuery('')
+  }
+
+  const submitSquad = async () => {
+    if (!localLearner?.learnerId || !squadInput.trim() || squadBusy) return
+    setSquadBusy(true)
+    setSquadMsg('')
+    try {
+      const apiBase = getApiBase().replace(/\/+$/, '')
+      const res = await fetch(`${apiBase}/api/public/set-squad`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ learner_id: localLearner.learnerId, college_squad: squadInput.trim() }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; college_squad?: string; error?: string }
+      if (!res.ok || !data.ok) {
+        setSquadMsg(data.error || 'Could not update squad right now.')
+        return
+      }
+      setRows(prev =>
+        prev.map(r => (r.learner_id === localLearner.learnerId ? { ...r, college_squad: data.college_squad ?? squadInput.trim() } : r)),
+      )
+      setSquadMsg(`Joined squad: ${data.college_squad ?? squadInput.trim()}`)
+      setSquadInput('')
+    } catch {
+      setSquadMsg('Network error updating squad.')
+    } finally {
+      setSquadBusy(false)
+    }
   }
 
   // Podium order: #2 | #1 (elevated) | #3 on desktop
@@ -296,6 +364,43 @@ export function LeaderboardPage() {
         )}
       </div>
 
+      {/* Campus Wars: Top Squads Strip */}
+      {topSquads.list.length > 0 && (
+        <div className="eco-card" style={{ marginBottom: 16, display: 'grid', gap: 10 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontFamily: 'monospace', fontSize: 11.5, color: '#fde68a', fontWeight: 700, letterSpacing: 1 }}>
+              {topSquads.isCollegeMode ? 'CAMPUS WARS // TOP SQUADS' : 'TRACK WARS // TOP TRACKS'}
+            </span>
+            {localLearner && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="text"
+                  value={squadInput}
+                  onChange={e => setSquadInput(e.target.value)}
+                  placeholder="Set College / Squad…"
+                  maxLength={48}
+                  style={{ padding: '5px 9px', background: '#060a13', border: '1px solid var(--line)', color: '#fff', fontSize: 12, width: 170 }}
+                />
+                <button type="button" className="button button-small button-outline" disabled={squadBusy || squadInput.trim().length < 2} onClick={() => void submitSquad()}>
+                  {squadBusy ? 'Saving…' : 'Save Squad'}
+                </button>
+              </div>
+            )}
+          </div>
+          {squadMsg && <div style={{ fontSize: 12, color: '#7dd3fc' }}>{squadMsg}</div>}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+            {topSquads.list.map(sq => (
+              <div key={sq.name} style={{ padding: '10px 12px', background: '#060a13', border: '1px solid var(--line)', display: 'grid', gap: 3 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#f4f7fb' }}>{sq.name}</div>
+                <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>
+                  {sq.members} member{sq.members === 1 ? '' : 's'} · <span style={{ color: '#ff5d73', fontWeight: 700 }}>{sq.xp} XP</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Pro Filter & Sort Toolbar */}
       <div className="eco-card" style={{ marginBottom: 20, display: 'grid', gap: 12 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -323,6 +428,19 @@ export function LeaderboardPage() {
                 <option key={st} value={st}>{st}</option>
               ))}
             </select>
+
+            {squads.length > 0 && (
+              <select
+                value={squadFilter}
+                onChange={e => setSquadFilter(e.target.value)}
+                style={{ padding: '7px 10px', background: '#060a13', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
+              >
+                <option value="">All Squads / Colleges</option>
+                {squads.map(sq => (
+                  <option key={sq} value={sq}>{sq}</option>
+                ))}
+              </select>
+            )}
 
             <select
               value={sortBy}
@@ -501,7 +619,14 @@ export function LeaderboardPage() {
                     style={{ borderBottom: '1px solid rgba(200,214,232,0.1)', cursor: 'pointer' }}
                   >
                     <td style={{ padding: '10px 8px', fontFamily: 'monospace', fontWeight: 800, color: '#fff' }}>#{r.rank}</td>
-                    <td style={{ padding: '10px 8px', color: '#eef3fa', fontWeight: 600 }}>{r.full_name}</td>
+                    <td style={{ padding: '10px 8px', color: '#eef3fa', fontWeight: 600 }}>
+                      <span>{r.full_name}</span>
+                      {r.college_squad?.trim() && (
+                        <span style={{ marginLeft: 8, padding: '2px 6px', borderRadius: 4, fontSize: 10.5, fontFamily: 'monospace', background: 'rgba(56,189,248,0.12)', border: '1px solid rgba(56,189,248,0.3)', color: '#7dd3fc' }}>
+                          {r.college_squad.trim()}
+                        </span>
+                      )}
+                    </td>
                     <td style={{ padding: '10px 8px', fontFamily: 'monospace', fontSize: 12, color: '#94a8c4' }}>{r.learner_id}</td>
                     <td style={{ padding: '10px 8px', color: '#c8d6e8' }}>
                       {r.subtrack || r.department}
