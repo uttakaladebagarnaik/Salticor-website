@@ -50,6 +50,7 @@ const navItems = [
   ['Departments', '/departments'],
   ['Projects', '/projects'],
   ['Achievements', '/achievements'],
+  ['Leaderboard', '/leaderboard'],
   ['Events', '/events'],
   ['Contact', '/contact'],
 ] as const
@@ -73,7 +74,7 @@ function Header() {
       <div className="header-inner">
         <Brand />
         <nav className="desktop-nav" aria-label="Main navigation">
-          {navItems.slice(0, 6).map(([label, to]) => (
+          {navItems.slice(0, 7).map(([label, to]) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
               {label}
             </NavLink>
