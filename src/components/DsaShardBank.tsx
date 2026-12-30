@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bookmark, CheckCircle2, RotateCcw, Search, Sparkles, XCircle } from 'lucide-react'
 import type { ConceptQuestion, PracticeDifficulty } from '../data/practiceBank'
+import { AiTutorSolution } from './AiTutorSolution'
 
 export type DsaShardItem = ConceptQuestion & {
   shard: string
@@ -37,15 +38,19 @@ function diffBadge(diff: PracticeDifficulty) {
 
 export function DsaShardBank({
   solvedIds,
+  missedFirstTryIds,
   bookmarks,
   onMarkSolved,
+  onMarkMissed,
   onToggleBookmark,
   onAskDoubt,
   cardStyle,
 }: {
   solvedIds: string[]
+  missedFirstTryIds: string[]
   bookmarks: string[]
   onMarkSolved: (item: DsaShardItem) => void
+  onMarkMissed: (id: string) => void
   onToggleBookmark: (id: string) => void
   onAskDoubt: (item: DsaShardItem) => void
   cardStyle: Record<string, string | number>
@@ -166,7 +171,11 @@ export function DsaShardBank({
   const handlePick = (item: DsaShardItem, idx: number) => {
     if (choices[item.id] !== undefined) return
     setChoices(prev => ({ ...prev, [item.id]: idx }))
-    if (idx === item.correctIndex) onMarkSolved(item)
+    if (idx === item.correctIndex) {
+      onMarkSolved(item)
+    } else if (!solvedIds.includes(item.id)) {
+      onMarkMissed(item.id)
+    }
   }
 
   return (
@@ -288,6 +297,7 @@ export function DsaShardBank({
             paged.map(item => {
               const isSelected = selected?.id === item.id
               const isSolved = solvedIds.includes(item.id)
+              const isMissed = missedFirstTryIds.includes(item.id)
               const isSaved = bookmarks.includes(item.id)
               const c = diffBadge(item.difficulty)
               return (
@@ -308,7 +318,7 @@ export function DsaShardBank({
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: isSolved ? '#86efac' : '#f4f7fb', lineHeight: 1.35 }}>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: isSolved ? '#86efac' : isMissed ? '#fca5a5' : '#f4f7fb', lineHeight: 1.35 }}>
                       {isSolved ? '✓ ' : ''}
                       {item.question}
                     </span>
@@ -317,7 +327,12 @@ export function DsaShardBank({
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontFamily: 'monospace', fontSize: 10 }}>
                     <span style={{ padding: '2px 6px', color: c.text, background: c.bg, border: `1px solid ${c.border}` }}>{item.difficulty}</span>
                     <span style={{ padding: '2px 6px', color: '#bae6fd', background: 'rgba(56,189,248,0.1)' }}>{item.tag}</span>
-                    <span style={{ color: '#7dd3fc', marginLeft: 'auto' }}>+{item.xp} XP</span>
+                    {isMissed && !isSolved && (
+                      <span style={{ padding: '2px 6px', color: '#fde68a', background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.34)' }}>
+                        Retried · 0 XP
+                      </span>
+                    )}
+                    <span style={{ color: '#7dd3fc', marginLeft: 'auto' }}>{isMissed && !isSolved ? '0 XP' : `+${item.xp} XP`}</span>
                   </div>
                 </button>
               )
@@ -422,12 +437,36 @@ export function DsaShardBank({
               </div>
 
               {choices[selected.id] !== undefined && (
-                <div style={{ padding: 14, background: choices[selected.id] === selected.correctIndex ? 'rgba(34,197,94,0.09)' : 'rgba(239,68,68,0.09)', border: `1px solid ${choices[selected.id] === selected.correctIndex ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'}`, display: 'grid', gap: 6 }}>
-                  <div style={{ fontFamily: 'monospace', fontSize: 11.5, fontWeight: 700, color: choices[selected.id] === selected.correctIndex ? '#86efac' : '#fca5a5' }}>
-                    {choices[selected.id] === selected.correctIndex ? `CORRECT · +${selected.xp} XP RECORDED` : 'NOT QUITE — REVIEW EXPLANATION'}
+                <>
+                  <div style={{ padding: 14, background: choices[selected.id] === selected.correctIndex ? 'rgba(34,197,94,0.09)' : 'rgba(239,68,68,0.09)', border: `1px solid ${choices[selected.id] === selected.correctIndex ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'}`, display: 'grid', gap: 6 }}>
+                    <div style={{ fontFamily: 'monospace', fontSize: 11.5, fontWeight: 700, color: choices[selected.id] === selected.correctIndex ? '#86efac' : '#fca5a5' }}>
+                      {choices[selected.id] === selected.correctIndex
+                        ? missedFirstTryIds.includes(selected.id)
+                          ? 'CORRECT ON RETRY · 0 XP (learning only)'
+                          : `CORRECT · +${selected.xp} XP RECORDED`
+                        : 'NOT QUITE — REVIEW EXPLANATION'}
+                    </div>
+                    <p style={{ margin: 0, fontSize: 13.5, color: '#e2e8f0', lineHeight: 1.55 }}>{selected.explanation}</p>
+                    {missedFirstTryIds.includes(selected.id) && (
+                      <div style={{ fontSize: 11.5, color: '#fde68a', fontFamily: 'monospace' }}>
+                        First attempt missed — retry for learning only (0 XP).
+                      </div>
+                    )}
                   </div>
-                  <p style={{ margin: 0, fontSize: 13.5, color: '#e2e8f0', lineHeight: 1.55 }}>{selected.explanation}</p>
-                </div>
+
+                  {choices[selected.id] !== selected.correctIndex && (
+                    <AiTutorSolution
+                      questionId={selected.id}
+                      selectedIndex={choices[selected.id]}
+                      question={selected.question}
+                      topic={selected.subtopic}
+                      difficulty={selected.difficulty}
+                      wrongOption={selected.options[choices[selected.id]] ?? ''}
+                      correctOption={selected.options[selected.correctIndex] ?? ''}
+                      explanation={selected.explanation}
+                    />
+                  )}
+                </>
               )}
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -443,7 +482,7 @@ export function DsaShardBank({
                     }
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 14px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(200,214,232,0.22)', color: '#cbd5e1', fontFamily: 'monospace', fontSize: 12, cursor: 'pointer' }}
                   >
-                    <RotateCcw size={13} /> Retry
+                    <RotateCcw size={13} /> {missedFirstTryIds.includes(selected.id) ? 'Practice Retry (0 XP)' : 'Retry'}
                   </button>
                 )}
                 <button

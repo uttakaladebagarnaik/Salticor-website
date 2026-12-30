@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowLeft, Flag, Terminal, Trophy } from 'lucide-react'
+import { ArrowLeft, Flag, LogOut, ShieldCheck, Terminal, Trophy } from 'lucide-react'
 import { SpiderMark } from '../brand'
+import {
+  clearVerifiedLearner,
+  LearnerAccessGate,
+  readVerifiedLearner,
+  type VerifiedLearnerSession,
+} from './LearnerAccessGate'
 
 export type HudStat = {
   label: string
@@ -282,6 +288,12 @@ export function Practice3DShell({
   hudStats?: HudStat[]
 }) {
   const { pathname } = useLocation()
+  const [session, setSession] = useState<VerifiedLearnerSession | null>(readVerifiedLearner)
+
+  const handleLock = () => {
+    clearVerifiedLearner()
+    setSession(null)
+  }
 
   const navLinks = [
     { to: '/practice', label: 'Practice Hub', icon: Terminal, match: pathname === '/practice' },
@@ -389,34 +401,74 @@ export function Practice3DShell({
             })}
           </nav>
 
-          {/* Right: Live Compact Telemetry Pills */}
-          {hudStats.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-              {hudStats.map(stat => (
+          {/* Right: Live Compact Telemetry Pills + Verified Learner Switch/Lock */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {session && hudStats.map(stat => (
+              <div
+                key={stat.label}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '5px 9px',
+                  background: 'rgba(8,14,24,0.85)',
+                  border: '1px solid rgba(200,214,232,0.16)',
+                  fontFamily: 'monospace',
+                  fontSize: 10.5,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span style={{ color: '#7f93af' }}>{stat.label}</span>
+                <span style={{ color: stat.accent || '#f8fafc', fontWeight: 700 }}>{stat.value}</span>
+              </div>
+            ))}
+            {session && (
+              <>
                 <div
-                  key={stat.label}
+                  title={session.name}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 5,
                     padding: '5px 9px',
-                    background: 'rgba(8,14,24,0.85)',
-                    border: '1px solid rgba(200,214,232,0.16)',
+                    background: 'rgba(34,197,94,0.12)',
+                    border: '1px solid rgba(74,222,128,0.4)',
+                    color: '#86efac',
                     fontFamily: 'monospace',
                     fontSize: 10.5,
+                    fontWeight: 700,
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  <span style={{ color: '#7f93af' }}>{stat.label}</span>
-                  <span style={{ color: stat.accent || '#f8fafc', fontWeight: 700 }}>{stat.value}</span>
+                  <ShieldCheck size={12} /> {session.learnerId}
                 </div>
-              ))}
-            </div>
-          )}
+                <button
+                  type="button"
+                  onClick={handleLock}
+                  title="Switch learner ID or lock arena"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '5px 8px',
+                    background: 'rgba(255,255,255,0.04)',
+                    border: '1px solid rgba(200,214,232,0.2)',
+                    color: '#cbd5e1',
+                    fontFamily: 'monospace',
+                    fontSize: 10.5,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <LogOut size={11} /> Switch / Lock
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Main Spatial Workspace */}
+      {/* Main Spatial Workspace (gated for verified learners only) */}
       <main
         style={{
           position: 'relative',
@@ -428,7 +480,9 @@ export function Practice3DShell({
           gap: 18,
         }}
       >
-        {children}
+        <LearnerAccessGate session={session} onVerified={setSession}>
+          {children}
+        </LearnerAccessGate>
       </main>
     </div>
   )

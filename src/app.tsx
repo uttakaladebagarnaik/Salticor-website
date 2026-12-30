@@ -94,7 +94,7 @@ function Header() {
           </div>
         </nav>
         <div className="header-actions">
-          <Link className="header-login" to="/practice" target="_blank" rel="noopener noreferrer" style={{ color: '#7dd3fc', borderColor: 'rgba(56,189,248,0.4)' }}>Practice Arena <ArrowUpRight size={13} /></Link>
+          <Link className="header-login" to="/practice" target="_blank" rel="noopener noreferrer" title="Learners Only — Unlock with your SLC-LRN-XXXX ID" style={{ color: '#7dd3fc', borderColor: 'rgba(56,189,248,0.4)' }}>Practice Arena <ArrowUpRight size={13} /></Link>
           <Link className="header-login" to={user ? (role === 'admin' ? '/admin' : '/portal') : '/login'}>
             {user ? (role === 'admin' ? 'Admin' : 'Portal') : 'Login'} <ArrowUpRight size={13} />
           </Link>

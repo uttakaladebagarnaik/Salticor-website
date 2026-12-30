@@ -27,6 +27,7 @@ import {
 import { getApiBase } from '../lib/api'
 import { DsaShardBank, type DsaShardItem } from '../components/DsaShardBank'
 import { Practice3DShell, Tilt3DCard } from '../components/Practice3DShell'
+import { AiTutorSolution } from '../components/AiTutorSolution'
 
 type PracticeMode = 'dsa' | 'mcq'
 type StatusFilter = 'All' | 'Solved' | 'Unsolved' | 'Saved'
@@ -54,6 +55,7 @@ const PACK_PAGE_SIZE = 20
 type PracticeProgress = {
   solvedDsa: string[]
   solvedMcq: string[]
+  missedFirstTryIds: string[]
   bookmarks: string[]
   xp: number
   streak: number
@@ -89,7 +91,7 @@ function yesterdayKey(): string {
 }
 
 function loadProgress(): PracticeProgress {
-  const empty: PracticeProgress = { solvedDsa: [], solvedMcq: [], bookmarks: [], xp: 0, streak: 0, lastSolvedDay: null }
+  const empty: PracticeProgress = { solvedDsa: [], solvedMcq: [], missedFirstTryIds: [], bookmarks: [], xp: 0, streak: 0, lastSolvedDay: null }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return empty
@@ -97,6 +99,7 @@ function loadProgress(): PracticeProgress {
     return {
       solvedDsa: Array.isArray(p.solvedDsa) ? p.solvedDsa.filter(x => typeof x === 'string') : [],
       solvedMcq: Array.isArray(p.solvedMcq) ? p.solvedMcq.filter(x => typeof x === 'string') : [],
+      missedFirstTryIds: Array.isArray(p.missedFirstTryIds) ? p.missedFirstTryIds.filter(x => typeof x === 'string') : [],
       bookmarks: Array.isArray(p.bookmarks) ? p.bookmarks.filter(x => typeof x === 'string') : [],
       xp: typeof p.xp === 'number' && Number.isFinite(p.xp) ? Math.max(0, Math.round(p.xp)) : 0,
       streak: typeof p.streak === 'number' && Number.isFinite(p.streak) ? Math.max(0, Math.round(p.streak)) : 0,
@@ -367,12 +370,19 @@ export function PracticePage() {
     })
   }
 
+  const markMissedFirstTry = (id: string) => {
+    setProgress(prev => {
+      if (prev.solvedMcq.includes(id) || prev.missedFirstTryIds.includes(id)) return prev
+      return { ...prev, missedFirstTryIds: [...prev.missedFirstTryIds, id] }
+    })
+  }
+
   const answerMcq = (item: ConceptQuestion, idx: number) => {
     if (mcqChoice[item.id] !== undefined) return
     setMcqChoice(prev => ({ ...prev, [item.id]: idx }))
     if (idx === item.correctIndex) {
       setProgress(prev => {
-        if (prev.solvedMcq.includes(item.id)) return prev
+        if (prev.solvedMcq.includes(item.id) || prev.missedFirstTryIds.includes(item.id)) return prev
         const s = bumpStreak(prev)
         return {
           ...prev,
@@ -382,6 +392,8 @@ export function PracticePage() {
           lastSolvedDay: s.lastSolvedDay,
         }
       })
+    } else {
+      markMissedFirstTry(item.id)
     }
   }
 
@@ -870,14 +882,16 @@ export function PracticePage() {
             {dsaSubMode === 'bank' ? (
               <DsaShardBank
                 solvedIds={progress.solvedMcq}
+                missedFirstTryIds={progress.missedFirstTryIds}
                 bookmarks={progress.bookmarks}
                 onMarkSolved={item => {
                   setProgress(prev => {
-                    if (prev.solvedMcq.includes(item.id)) return prev
+                    if (prev.solvedMcq.includes(item.id) || prev.missedFirstTryIds.includes(item.id)) return prev
                     const s = bumpStreak(prev)
                     return { ...prev, solvedMcq: [...prev.solvedMcq, item.id], xp: prev.xp + item.xp, streak: s.streak, lastSolvedDay: s.lastSolvedDay }
                   })
                 }}
+                onMarkMissed={markMissedFirstTry}
                 onToggleBookmark={toggleBookmark}
                 onAskDoubt={item => {
                   setShardDoubtOverride(item)
@@ -1227,6 +1241,7 @@ export function PracticePage() {
                   pagedMcq.map(item => {
                     const isSelected = item.id === selectedMcq.id
                     const isSolved = progress.solvedMcq.includes(item.id)
+                    const isMissed = progress.missedFirstTryIds.includes(item.id)
                     const isSaved = progress.bookmarks.includes(item.id)
                     const c = diffColor(item.difficulty)
                     return (
@@ -1247,7 +1262,7 @@ export function PracticePage() {
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: isSolved ? '#86efac' : '#f4f7fb', lineHeight: 1.35 }}>
+                          <span style={{ fontSize: 13, fontWeight: 600, color: isSolved ? '#86efac' : isMissed ? '#fca5a5' : '#f4f7fb', lineHeight: 1.35 }}>
                             {isSolved ? '✓ ' : ''}
                             {item.question}
                           </span>
@@ -1258,7 +1273,12 @@ export function PracticePage() {
                             {item.difficulty}
                           </span>
                           <span style={{ color: '#94a8c4' }}>{item.subtopic || item.topic}</span>
-                          <span style={{ color: '#7dd3fc', marginLeft: 'auto' }}>+{item.xp} XP</span>
+                          {isMissed && !isSolved && (
+                            <span style={{ padding: '2px 6px', color: '#fde68a', background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.34)' }}>
+                              Retried · 0 XP
+                            </span>
+                          )}
+                          <span style={{ color: '#7dd3fc', marginLeft: 'auto' }}>{isMissed && !isSolved ? '0 XP' : `+${item.xp} XP`}</span>
                         </div>
                       </button>
                     )
@@ -1413,24 +1433,46 @@ export function PracticePage() {
               </div>
 
               {mcqPicked !== undefined && (
-                <div
-                  style={{
-                    padding: 14,
-                    background: mcqPicked === selectedMcq.correctIndex ? 'rgba(34,197,94,0.09)' : 'rgba(239,68,68,0.09)',
-                    border: `1px solid ${mcqPicked === selectedMcq.correctIndex ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'}`,
-                    display: 'grid',
-                    gap: 6,
-                  }}
-                >
-                  <div style={{ fontFamily: 'monospace', fontSize: 11.5, fontWeight: 700, color: mcqPicked === selectedMcq.correctIndex ? '#86efac' : '#fca5a5' }}>
-                    {mcqPicked === selectedMcq.correctIndex
-                      ? mcqSolved
-                        ? `CORRECT · +${selectedMcq.xp} XP RECORDED`
-                        : 'CORRECT!'
-                      : 'NOT QUITE — REVIEW EXPLANATION'}
+                <>
+                  <div
+                    style={{
+                      padding: 14,
+                      background: mcqPicked === selectedMcq.correctIndex ? 'rgba(34,197,94,0.09)' : 'rgba(239,68,68,0.09)',
+                      border: `1px solid ${mcqPicked === selectedMcq.correctIndex ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'}`,
+                      display: 'grid',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ fontFamily: 'monospace', fontSize: 11.5, fontWeight: 700, color: mcqPicked === selectedMcq.correctIndex ? '#86efac' : '#fca5a5' }}>
+                      {mcqPicked === selectedMcq.correctIndex
+                        ? progress.missedFirstTryIds.includes(selectedMcq.id)
+                          ? 'CORRECT ON RETRY · 0 XP (learning only)'
+                          : mcqSolved
+                          ? `CORRECT · +${selectedMcq.xp} XP RECORDED`
+                          : 'CORRECT!'
+                        : 'NOT QUITE — REVIEW EXPLANATION'}
+                    </div>
+                    <p style={{ margin: 0, fontSize: 13.5, color: '#e2e8f0', lineHeight: 1.55 }}>{selectedMcq.explanation}</p>
+                    {progress.missedFirstTryIds.includes(selectedMcq.id) && (
+                      <div style={{ fontSize: 11.5, color: '#fde68a', fontFamily: 'monospace' }}>
+                        First attempt missed — retry for learning only (0 XP).
+                      </div>
+                    )}
                   </div>
-                  <p style={{ margin: 0, fontSize: 13.5, color: '#e2e8f0', lineHeight: 1.55 }}>{selectedMcq.explanation}</p>
-                </div>
+
+                  {mcqPicked !== selectedMcq.correctIndex && (
+                    <AiTutorSolution
+                      questionId={selectedMcq.id}
+                      selectedIndex={mcqPicked}
+                      question={selectedMcq.question}
+                      topic={selectedMcq.subtopic || selectedMcq.topic}
+                      difficulty={selectedMcq.difficulty}
+                      wrongOption={selectedMcq.options[mcqPicked] ?? ''}
+                      correctOption={selectedMcq.options[selectedMcq.correctIndex] ?? ''}
+                      explanation={selectedMcq.explanation}
+                    />
+                  )}
+                </>
               )}
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -1457,7 +1499,7 @@ export function PracticePage() {
                       cursor: 'pointer',
                     }}
                   >
-                    <RotateCcw size={13} /> Retry Question
+                    <RotateCcw size={13} /> {progress.missedFirstTryIds.includes(selectedMcq.id) ? 'Practice Retry (0 XP)' : 'Retry Question'}
                   </button>
                 )}
                 <button

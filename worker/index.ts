@@ -2231,6 +2231,53 @@ Instructions:
       )
     }
 
+    // Public rate-limited zero-PII learner ID lookup for /practice & /ctf access gate
+    if (request.method === 'GET' && path === '/api/public/check-learner-id') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`check-learner-ip:${ip}`, 30, 10 * 60 * 1000)) {
+        return json({ ok: false, error: 'Too many requests. Please wait a moment.' }, 429, origin)
+      }
+      const learnerId = (url.searchParams.get('learner_id') ?? '').trim().toUpperCase()
+      if (!/^SLC-LRN-\d{4,}$/.test(learnerId)) {
+        return json({ ok: false, error: 'Invalid learner ID format.' }, 400, origin)
+      }
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return json({ ok: false, error: 'Verification service unavailable.' }, 503, origin)
+      }
+      const queryUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=eq.${encodeURIComponent(learnerId)}&status=eq.verified&select=learner_id,full_name,department,level&limit=1`
+      const dbRes = await fetch(queryUrl, {
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          Accept: 'application/json',
+        },
+      })
+      if (!dbRes.ok) {
+        return json({ ok: false, error: 'Could not verify learner ID right now.' }, 502, origin)
+      }
+      const rows = (await dbRes.json().catch(() => [])) as Array<{
+        learner_id?: string
+        full_name?: string
+        department?: string
+        level?: string
+      }>
+      const hit = rows[0]
+      if (!hit || !hit.learner_id || !hit.full_name) {
+        return json({ ok: false, error: 'Learner ID not found.' }, 404, origin)
+      }
+      return json(
+        {
+          ok: true,
+          learner_id: hit.learner_id,
+          full_name: hit.full_name,
+          department: hit.department ?? '',
+          level: hit.level ?? '',
+        },
+        200,
+        origin,
+      )
+    }
+
     return json({ error: 'Route not found' }, 404, origin)
   },
 }
