@@ -430,6 +430,25 @@ export function Practice3DShell({
                 <span style={{ color: stat.accent || '#f8fafc', fontWeight: 700 }}>{stat.value}</span>
               </div>
             ))}
+            <Link
+              to="/pricing"
+              title="View optional micro-packs & Pro Pass"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: '5px 8px',
+                background: 'rgba(251,191,36,0.12)',
+                border: '1px solid rgba(251,191,36,0.38)',
+                color: '#fde68a',
+                fontFamily: 'monospace',
+                fontSize: 10.5,
+                textDecoration: 'none',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Upgrade
+            </Link>
             {session && (
               <>
                 {onSyncXp && (

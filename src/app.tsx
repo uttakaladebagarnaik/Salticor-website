@@ -75,53 +75,80 @@ function Header() {
   }, [])
 
   return (
-    <header className={`site-header${scrolled ? ' scrolled' : ''}`}>
+    <header
+      className={`site-header${scrolled ? ' scrolled' : ''}`}
+      style={{
+        background: scrolled ? 'rgba(4,7,13,0.88)' : 'rgba(5,9,16,0.72)',
+        backdropFilter: 'blur(18px)',
+        WebkitBackdropFilter: 'blur(18px)',
+        borderBottom: '1px solid rgba(200,214,232,0.14)',
+        boxShadow: scrolled ? '0 10px 32px rgba(0,0,0,0.55)' : '0 4px 18px rgba(0,0,0,0.28)',
+      }}
+    >
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: -1,
+          height: 1.5,
+          pointerEvents: 'none',
+          background: 'linear-gradient(90deg, transparent 0%, rgba(229,57,53,0.85) 28%, rgba(56,189,248,0.85) 72%, transparent 100%)',
+        }}
+      />
       <div className="header-inner">
         <Brand />
         <nav className="desktop-nav" aria-label="Main navigation">
-          <NavLink to="/leaderboard" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
-            Leaderboard
-          </NavLink>
-          <NavLink to="/pricing" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
-            Plans
-          </NavLink>
-          <div className="nav-more">
-            <button type="button" className="nav-link nav-more-button">
-              Verify <ChevronDown size={13} />
-            </button>
-            <div className="nav-popover" style={{ minWidth: 255 }}>
-              <Link to="/verify-batch" style={{ display: 'grid', gap: 2 }}>
-                <span>Recruiter Bulk Verify</span>
-                <small style={{ color: '#8da2be', fontSize: 11 }}>Check 1–25 SLC-LRN IDs</small>
-              </Link>
-              <Link to="/verify-batch" style={{ display: 'grid', gap: 2 }}>
-                <span>Scan / Single Verify</span>
-                <small style={{ color: '#8da2be', fontSize: 11 }}>Use a learner ID card QR for /verify-learner/:token</small>
-              </Link>
-              <Link to="/verify">Verify Member ID</Link>
-            </div>
-          </div>
+          {navItems.slice(0, 7).map(([label, to]) => (
+            <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+              {label}
+            </NavLink>
+          ))}
           <div className="nav-more">
             <button type="button" className="nav-link nav-more-button">
               More <ChevronDown size={13} />
             </button>
             <div className="nav-popover">
-              <Link to="/about">About</Link>
               <Link to="/leadership">Leadership</Link>
-              <Link to="/members">Team</Link>
-              <Link to="/departments">Departments</Link>
-              <Link to="/projects">Projects</Link>
-              <Link to="/achievements">Achievements</Link>
               <Link to="/events">Events &amp; Workshops</Link>
+              <Link to="/verify">Verify Member ID</Link>
+              <Link to="/verify-batch">Bulk Verify</Link>
               <Link to="/contact">Contact</Link>
             </div>
           </div>
         </nav>
         <div className="header-actions">
-          <Link className="header-login" to="/practice" target="_blank" rel="noopener noreferrer" title="Learners Only" style={{ color: '#7dd3fc', borderColor: 'rgba(56,189,248,0.4)' }}>
+          <Link
+            className="header-login"
+            to="/practice"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Learners Only"
+            style={{
+              color: '#7dd3fc',
+              background: 'rgba(56,189,248,0.1)',
+              border: '1px solid rgba(56,189,248,0.48)',
+              boxShadow: '0 0 14px rgba(56,189,248,0.16)',
+              padding: '6px 12px',
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+            }}
+          >
             Practice Arena <ArrowUpRight size={13} />
           </Link>
-          <Link className="button button-small button-red" to="/join" target="_blank" rel="noopener noreferrer">
+          <Link
+            className="button button-small button-red"
+            to="/join"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              background: 'linear-gradient(135deg, #e53935 0%, #c62828 100%)',
+              border: '1px solid rgba(255,107,107,0.6)',
+              boxShadow: '0 4px 16px rgba(229,57,53,0.34)',
+              whiteSpace: 'nowrap',
+            }}
+          >
             Join Now <ArrowRight size={14} />
           </Link>
           <button
@@ -145,22 +172,35 @@ function Header() {
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
           >
-            <Link to="/leaderboard">Leaderboard <ArrowUpRight size={14} /></Link>
-            <Link to="/pricing">Plans <ArrowUpRight size={14} /></Link>
-            <Link to="/verify-batch">Recruiter Bulk Verify <ShieldCheck size={14} /></Link>
-            <Link to="/practice" target="_blank" rel="noopener noreferrer">Practice Arena <ArrowUpRight size={14} /></Link>
-            <Link to="/join" target="_blank" rel="noopener noreferrer">Join Now <ArrowRight size={14} /></Link>
-            {navItems.filter(([, to]) => to !== '/leaderboard').map(([label, to]) => (
+            {navItems.map(([label, to]) => (
               <Link key={to} to={to}>
                 {label}
                 <ArrowUpRight size={14} />
               </Link>
             ))}
-            <Link to="/leadership">Leadership <ArrowUpRight size={14} /></Link>
-            <Link to="/verify">Verify Member ID <ShieldCheck size={14} /></Link>
+            <Link to="/leadership">
+              Leadership
+              <ArrowUpRight size={14} />
+            </Link>
+            <Link to="/verify">
+              Verify Member ID
+              <ShieldCheck size={14} />
+            </Link>
+            <Link to="/verify-batch">
+              Bulk Verify
+              <ShieldCheck size={14} />
+            </Link>
+            <Link to="/practice" target="_blank" rel="noopener noreferrer">
+              Practice Arena
+              <ArrowUpRight size={14} />
+            </Link>
             <Link to={user ? (role === 'admin' ? '/admin' : '/portal') : '/login'}>
               {user ? (role === 'admin' ? 'Admin Console' : 'Member Portal') : 'Member Login'}
               <LockKeyhole size={14} />
+            </Link>
+            <Link to="/join" target="_blank" rel="noopener noreferrer">
+              Join Now
+              <ArrowRight size={14} />
             </Link>
           </motion.nav>
         )}
