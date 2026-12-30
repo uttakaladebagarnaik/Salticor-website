@@ -1,0 +1,169 @@
+{
+  "generatedAt": "2026-12-30T08:28:50.945Z",
+  "grandTotal": 5100,
+  "shards": [
+    {
+      "slug": "arrays-strings",
+      "name": "Arrays & Strings",
+      "description": "Subarrays, rotations, prefix sums & edge cases",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "Core DSA"
+      ],
+      "sizeKb": 210.6
+    },
+    {
+      "slug": "hashing-sliding-window",
+      "name": "Hashing & Window",
+      "description": "Hash maps, load factor & LLM token sliding windows",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "AI Systems",
+        "Complexity",
+        "Core DSA"
+      ],
+      "sizeKb": 217.3
+    },
+    {
+      "slug": "two-pointers-binary-search",
+      "name": "Two Pointers & BS",
+      "description": "Sorted search, overflow-safe midpoint & threshold tuning",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "AI Systems",
+        "Core DSA",
+        "Debug AI Code"
+      ],
+      "sizeKb": 229.9
+    },
+    {
+      "slug": "stack-queue-lru",
+      "name": "Stack, Queue & LRU",
+      "description": "LIFO/FIFO, monotonic patterns & AI prompt LRU caches",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "AI Systems",
+        "Core DSA"
+      ],
+      "sizeKb": 211.9
+    },
+    {
+      "slug": "linked-lists-recursion",
+      "name": "Linked Lists & Rec.",
+      "description": "Pointer links, call-stack depth & cycle detection",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "Core DSA",
+        "Debug AI Code"
+      ],
+      "sizeKb": 227.9
+    },
+    {
+      "slug": "trees-heaps-topk",
+      "name": "Trees, Heaps & Top-K",
+      "description": "Tree bounds, binary heaps & Top-K vector retrieval",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "AI Systems",
+        "Complexity",
+        "Core DSA"
+      ],
+      "sizeKb": 202.4
+    },
+    {
+      "slug": "graphs-dag-bfs-dfs",
+      "name": "Graphs, DAG & BFS",
+      "description": "Complete graphs, traversals & ML agent pipelines",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "AI Systems",
+        "Complexity",
+        "Core DSA"
+      ],
+      "sizeKb": 234.2
+    },
+    {
+      "slug": "dp-greedy",
+      "name": "DP & Greedy",
+      "description": "Memoization, knapsack tables & greedy cost routing",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "AI Systems",
+        "Complexity",
+        "Core DSA"
+      ],
+      "sizeKb": 221.1
+    },
+    {
+      "slug": "complexity-debugging",
+      "name": "Complexity & Debug",
+      "description": "Loop counts, TLE traps & AI code off-by-one bugs",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "Complexity",
+        "Debug AI Code"
+      ],
+      "sizeKb": 224.2
+    },
+    {
+      "slug": "ai-era-systems",
+      "name": "AI-Era Systems",
+      "description": "Batching, float32 embedding memory & token buckets",
+      "total": 510,
+      "counts": {
+        "Beginner": 170,
+        "Intermediate": 170,
+        "Advanced": 170
+      },
+      "tags": [
+        "AI Systems"
+      ],
+      "sizeKb": 206.4
+    }
+  ]
+}

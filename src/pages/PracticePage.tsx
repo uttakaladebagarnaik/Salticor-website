@@ -26,6 +26,7 @@ import {
   type PracticeDifficulty,
 } from '../data/practiceBank'
 import { getApiBase } from '../lib/api'
+import { DsaShardBank, type DsaShardItem } from '../components/DsaShardBank'
 
 type PracticeMode = 'dsa' | 'mcq'
 type StatusFilter = 'All' | 'Solved' | 'Unsolved' | 'Saved'
@@ -152,6 +153,8 @@ export function PracticePage() {
   const [search, setSearch] = useState('')
 
   // DSA Arena state
+  const [dsaSubMode, setDsaSubMode] = useState<'scratchpad' | 'bank'>('scratchpad')
+  const [shardDoubtOverride, setShardDoubtOverride] = useState<DsaShardItem | null>(null)
   const [selectedDsaId, setSelectedDsaId] = useState<string>(DSA_PROBLEMS[0]?.id ?? '')
   const [lang, setLang] = useState<CodeLang>('Python')
   const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>({})
@@ -299,7 +302,10 @@ export function PracticePage() {
 
   useEffect(() => {
     setPackPage(1)
-  }, [diffFilter, topicFilter, statusFilter, search, selectedPackSlug])
+    if (filteredMcq.length > 0 && !filteredMcq.some(q => q.id === selectedMcqId)) {
+      setSelectedMcqId(filteredMcq[0].id)
+    }
+  }, [diffFilter, topicFilter, statusFilter, search, selectedPackSlug, filteredMcq, selectedMcqId])
 
   const selectedDsa = useMemo(
     () => DSA_PROBLEMS.find(p => p.id === selectedDsaId) ?? filteredDsa[0] ?? DSA_PROBLEMS[0],
@@ -411,10 +417,22 @@ export function PracticePage() {
     setDoubtInput('')
     setDoubtBusy(true)
 
-    const contextTitle = mode === 'dsa' ? selectedDsa.title : `${selectedMcq.topic} Question`
-    const contextDifficulty = mode === 'dsa' ? selectedDsa.difficulty : selectedMcq.difficulty
-    const contextQuestion = mode === 'dsa' ? selectedDsa.statement : selectedMcq.question
-    const contextCode = mode === 'dsa' ? currentCode : ''
+    const contextTitle = shardDoubtOverride
+      ? `${shardDoubtOverride.tag} · ${shardDoubtOverride.subtopic}`
+      : mode === 'dsa'
+      ? selectedDsa.title
+      : `${selectedMcq.topic} Question`
+    const contextDifficulty = shardDoubtOverride
+      ? shardDoubtOverride.difficulty
+      : mode === 'dsa'
+      ? selectedDsa.difficulty
+      : selectedMcq.difficulty
+    const contextQuestion = shardDoubtOverride
+      ? shardDoubtOverride.question
+      : mode === 'dsa'
+      ? selectedDsa.statement
+      : selectedMcq.question
+    const contextCode = shardDoubtOverride ? '' : mode === 'dsa' ? currentCode : ''
 
     try {
       const apiBase = getApiBase().replace(/\/+$/, '')
@@ -775,6 +793,65 @@ export function PracticePage() {
 
         {/* Main Workspace */}
         {mode === 'dsa' ? (
+          <div style={{ display: 'grid', gap: 14 }}>
+            {/* Sub-toggle inside DSA Arena */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setDsaSubMode('scratchpad')
+                  setShardDoubtOverride(null)
+                }}
+                style={{
+                  padding: '8px 14px',
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  background: dsaSubMode === 'scratchpad' ? 'rgba(56,189,248,0.18)' : 'rgba(255,255,255,0.03)',
+                  border: `1px solid ${dsaSubMode === 'scratchpad' ? '#38bdf8' : 'rgba(200,214,232,0.18)'}`,
+                  color: dsaSubMode === 'scratchpad' ? '#e0f2fe' : '#9fb3ce',
+                }}
+              >
+                Coding Scratchpad ({DSA_PROBLEMS.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDsaSubMode('bank')}
+                style={{
+                  padding: '8px 14px',
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  background: dsaSubMode === 'bank' ? 'rgba(229,57,53,0.22)' : 'rgba(255,255,255,0.03)',
+                  border: `1px solid ${dsaSubMode === 'bank' ? '#ff6b6b' : 'rgba(200,214,232,0.18)'}`,
+                  color: dsaSubMode === 'bank' ? '#fff' : '#9fb3ce',
+                }}
+              >
+                AI-Era DSA Bank (5,100 Qs)
+              </button>
+            </div>
+
+            {dsaSubMode === 'bank' ? (
+              <DsaShardBank
+                solvedIds={progress.solvedMcq}
+                bookmarks={progress.bookmarks}
+                onMarkSolved={item => {
+                  setProgress(prev => {
+                    if (prev.solvedMcq.includes(item.id)) return prev
+                    const s = bumpStreak(prev)
+                    return { ...prev, solvedMcq: [...prev.solvedMcq, item.id], xp: prev.xp + item.xp, streak: s.streak, lastSolvedDay: s.lastSolvedDay }
+                  })
+                }}
+                onToggleBookmark={toggleBookmark}
+                onAskDoubt={item => {
+                  setShardDoubtOverride(item)
+                  setDrawerOpen(true)
+                }}
+                cardStyle={cardStyle}
+              />
+            ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, alignItems: 'start' }}>
             {/* Left Problem List */}
             <div style={{ ...cardStyle, padding: 12, display: 'grid', gap: 8, maxHeight: 720, overflowY: 'auto' }}>
@@ -1048,6 +1125,8 @@ export function PracticePage() {
                 </div>
               )}
             </div>
+          </div>
+            )}
           </div>
         ) : (
           /* Topic Practice (Lazy-loaded 500+ Qs/topic packs with pagination) */
