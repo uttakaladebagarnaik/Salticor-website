@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, BookOpen, FileText, LockKeyhole, MessageSquareCode, Printer, Send, Sparkles } from 'lucide-react'
+import { ArrowRight, BookOpen, FileText, LockKeyhole, MessageSquareCode, Printer, Send, Share2, Sparkles } from 'lucide-react'
+import { FlexCardModal } from '../components/FlexCardModal'
 import { Practice3DShell } from '../components/Practice3DShell'
 import { readVerifiedLearner } from '../components/LearnerAccessGate'
 import { getApiBase } from '../lib/api'
@@ -8,6 +9,7 @@ import { getApiBase } from '../lib/api'
 type ProTab = 'cheatsheets' | 'interview' | 'review' | 'transcript'
 
 type Entitlements = {
+  freeLaunch?: boolean
   planTier: string
   proUntil: string | null
   unlocked: { cheatsheets: boolean; transcript: boolean; aiTools: boolean; proAll: boolean }
@@ -81,9 +83,10 @@ export function ProHubPage() {
   // Transcript
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [transcriptErr, setTranscriptErr] = useState('')
+  const [showFlex, setShowFlex] = useState(false)
 
   useEffect(() => {
-    document.title = 'Pro Hub | SALTICOR'
+    document.title = 'Career Hub | SALTICOR'
   }, [])
 
   useEffect(() => {
@@ -99,10 +102,10 @@ export function ProHubPage() {
       body: JSON.stringify({ learner_id: learnerId }),
     })
       .then(r => r.json())
-      .then((d: { ok?: boolean; planTier?: string; proUntil?: string | null; unlocked?: Entitlements['unlocked'] }) => {
+      .then((d: { ok?: boolean; freeLaunch?: boolean; planTier?: string; proUntil?: string | null; unlocked?: Entitlements['unlocked'] }) => {
         if (!alive) return
         if (d.ok && d.unlocked) {
-          setEnt({ planTier: d.planTier ?? 'free', proUntil: d.proUntil ?? null, unlocked: d.unlocked })
+          setEnt({ freeLaunch: Boolean(d.freeLaunch), planTier: d.planTier ?? 'free', proUntil: d.proUntil ?? null, unlocked: d.unlocked })
         }
       })
       .catch(() => {})
@@ -208,8 +211,14 @@ export function ProHubPage() {
           ))}
         </div>
         <div className="ps-inline-stats">
-          <span className="ps-mono">Plan: {ent.planTier}</span>
-          <Link to="/pricing" className="ps-btn ps-btn-secondary ps-btn-sm">Plans</Link>
+          {ent.freeLaunch ? (
+            <span className="ps-badge easy">Free Launch Access · All Tools Unlocked</span>
+          ) : (
+            <>
+              <span className="ps-mono">Plan: {ent.planTier}</span>
+              <Link to="/pricing" className="ps-btn ps-btn-secondary ps-btn-sm">Plans</Link>
+            </>
+          )}
         </div>
       </div>
 
@@ -343,9 +352,14 @@ export function ProHubPage() {
                 <div className="ps-mono" style={{ fontSize: 11, color: '#e11d48', letterSpacing: 1.2 }}>SLC-VERIFIED PROOF OF WORK</div>
                 <h1 style={{ margin: '4px 0 0', fontSize: 22 }}>{transcript?.full_name || session?.name}</h1>
               </div>
-              <button type="button" className="ps-btn ps-btn-primary ps-btn-sm no-print" onClick={() => window.print()}>
-                <Printer size={13} /> Print / Save PDF
-              </button>
+              <div style={{ display: 'flex', gap: 8 }} className="no-print">
+                <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => setShowFlex(true)}>
+                  <Share2 size={13} /> Share Card
+                </button>
+                <button type="button" className="ps-btn ps-btn-primary ps-btn-sm" onClick={() => window.print()}>
+                  <Printer size={13} /> Print / Save PDF
+                </button>
+              </div>
             </div>
             {transcriptErr && <div style={{ color: '#fb7185' }}>{transcriptErr}</div>}
             {transcript && (
@@ -366,6 +380,21 @@ export function ProHubPage() {
           </div>
         )}
       </div>
+      {showFlex && transcript && (
+        <FlexCardModal
+          payload={{
+            title: 'SLC-VERIFIED Profile',
+            subtitle: `${transcript.department} · ${transcript.practice_solved_count} Qs Solved`,
+            metricLabel: 'Verified XP',
+            metricValue: `${transcript.xp_points} XP`,
+            learnerId: transcript.learner_id,
+            learnerName: transcript.full_name,
+            squad: transcript.college_squad || undefined,
+            accent: '#38bdf8',
+          }}
+          onClose={() => setShowFlex(false)}
+        />
+      )}
     </Practice3DShell>
   )
 }

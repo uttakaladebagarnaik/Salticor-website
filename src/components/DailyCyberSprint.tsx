@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Copy, Share2, XCircle, Zap } from 'lucide-react'
+import { FlexCardModal } from './FlexCardModal'
 
 type SprintQ = {
   topic: string
@@ -97,6 +98,7 @@ export function DailyCyberSprint() {
   const [answers, setAnswers] = useState<number[]>([])
   const [picked, setPicked] = useState<number | null>(null)
   const [copied, setCopied] = useState(false)
+  const [showFlex, setShowFlex] = useState(false)
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://salticor-website.uttakaladeba-codes.workers.dev'
   const currentQ = questions[step]
@@ -189,6 +191,13 @@ export function DailyCyberSprint() {
               </div>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowFlex(true)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', borderRadius: 8, background: 'rgba(225,29,72,0.16)', border: '1px solid rgba(225,29,72,0.45)', color: '#fda4af', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  <Share2 size={13} /> Flex Card / Share
+                </button>
                 <a
                   href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
                   target="_blank"
@@ -275,6 +284,19 @@ export function DailyCyberSprint() {
           )}
         </div>
       </div>
+
+      {showFlex && (
+        <FlexCardModal
+          payload={{
+            title: `Daily Cyber Sprint · ${finalScore}/3`,
+            subtitle: `${dateKey} IST Challenge`,
+            metricLabel: 'Sprint Score',
+            metricValue: `${finalScore} / 3`,
+            accent: finalScore === 3 ? '#10b981' : '#e11d48',
+          }}
+          onClose={() => setShowFlex(false)}
+        />
+      )}
     </section>
   )
 }

@@ -19,6 +19,9 @@ export interface Env {
 
 const DEFAULT_PRODUCTION_SITE_URL = 'https://salticor-website.uttakaladeba-codes.workers.dev'
 
+// Toggle to `false` (or set Worker var `FREE_LAUNCH_MODE="false"`) to re-enable paid plan checks after Launch Month.
+const FREE_LAUNCH_MODE = true
+
 function resolveSiteUrl(env: Env): string {
   const raw = String(env.SITE_URL ?? '').trim().replace(/\/+$/, '')
   if (!raw) return DEFAULT_PRODUCTION_SITE_URL
@@ -2368,14 +2371,19 @@ Instructions:
       }
 
       const inClause = uniqueIds.map(id => encodeURIComponent(id)).join(',')
-      const queryUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=in.(${inClause})&status=eq.active&select=learner_id,full_name,technical_interests,subtrack,level,score_percentage,focus_verified,xp_points,practice_solved_count`
-      const dbRes = await fetch(queryUrl, {
-        headers: {
-          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-          Accept: 'application/json',
-        },
-      })
+      const baseSelect = 'learner_id,full_name,technical_interests,subtrack,level,score_percentage,focus_verified,xp_points,practice_solved_count'
+      const headers = {
+        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        Accept: 'application/json',
+      }
+      let dbRes = await fetch(`${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=in.(${inClause})&status=eq.active&select=${baseSelect},portfolio_url,college_squad,ctf_xp`, { headers })
+      if (!dbRes.ok) {
+        dbRes = await fetch(`${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=in.(${inClause})&status=eq.active&select=${baseSelect},portfolio_url`, { headers })
+      }
+      if (!dbRes.ok) {
+        dbRes = await fetch(`${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=in.(${inClause})&status=eq.active&select=${baseSelect}`, { headers })
+      }
       if (!dbRes.ok) {
         return json({ ok: false, error: 'Could not verify learner IDs right now.' }, 502, origin)
       }
@@ -2389,6 +2397,9 @@ Instructions:
         focus_verified?: boolean | null
         xp_points?: number | null
         practice_solved_count?: number | null
+        ctf_xp?: number | null
+        college_squad?: string | null
+        portfolio_url?: string | null
       }>
       const byId = new Map(rows.map(r => [String(r.learner_id).toUpperCase(), r]))
 
@@ -2399,10 +2410,13 @@ Instructions:
             learner_id: id,
             full_name: null,
             department: null,
+            college_squad: null,
             score: null,
             focus_verified: false,
             xp_points: 0,
             practice_solved_count: 0,
+            ctf_xp: 0,
+            portfolio_url: null,
             status: 'NOT_FOUND' as const,
           }
         }
@@ -2410,10 +2424,13 @@ Instructions:
           learner_id: hit.learner_id,
           full_name: hit.full_name,
           department: hit.subtrack || hit.technical_interests?.[0] || 'general_tech',
+          college_squad: hit.college_squad ?? null,
           score: hit.score_percentage ?? null,
           focus_verified: Boolean(hit.focus_verified),
           xp_points: Number(hit.xp_points ?? 0),
           practice_solved_count: Number(hit.practice_solved_count ?? 0),
+          ctf_xp: Number(hit.ctf_xp ?? 0),
+          portfolio_url: hit.portfolio_url ?? null,
           status: 'VERIFIED' as const,
         }
       })
@@ -2795,7 +2812,10 @@ Instructions:
       if (!row) return { ok: false, planTier: 'free', proUntil: null, unlocked: { ...emptyFlags } }
       const planTier = String(row.plan_tier ?? 'free')
       const proUntil = typeof row.pro_until === 'string' ? row.pro_until : null
-      const unlocked = computeUnlocked(planTier, proUntil)
+      const freeLaunchActive = FREE_LAUNCH_MODE && (env as unknown as { FREE_LAUNCH_MODE?: string }).FREE_LAUNCH_MODE !== 'false'
+      const unlocked = freeLaunchActive
+        ? { cheatsheets: true, transcript: true, aiTools: true, proAll: true }
+        : computeUnlocked(planTier, proUntil)
       const ok = requiredTier ? Boolean(unlocked[requiredTier] || unlocked.proAll) : true
       return { ok, row, planTier, proUntil, unlocked }
     }
@@ -2805,9 +2825,11 @@ Instructions:
       const body = (await request.json().catch(() => ({}))) as { learner_id?: string; learnerCode?: string }
       const learnerCode = String(body.learner_id ?? body.learnerCode ?? '').trim().toUpperCase()
       const ent = await checkLearnerEntitlement(learnerCode)
+      const freeLaunch = FREE_LAUNCH_MODE && (env as unknown as { FREE_LAUNCH_MODE?: string }).FREE_LAUNCH_MODE !== 'false'
       return json(
         {
           ok: true,
+          freeLaunch,
           learnerCode,
           planTier: ent.planTier,
           proUntil: ent.proUntil,
@@ -3036,6 +3058,47 @@ Instructions:
         200,
         origin,
       )
+    }
+
+    // Public rate-limited Featured Portfolio URL update for verified learners (https:// only)
+    if (request.method === 'POST' && path === '/api/public/set-portfolio') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+      if (!checkRateLimit(`set-portfolio-ip:${ip}`, 15, 10 * 60 * 1000)) {
+        return json({ ok: false, error: 'Too many requests. Please wait a moment.' }, 429, origin)
+      }
+      const body = (await request.json().catch(() => ({}))) as { learner_id?: string; portfolio_url?: string }
+      const learnerId = String(body.learner_id ?? '').trim().toUpperCase()
+      const rawUrl = String(body.portfolio_url ?? '').trim()
+      if (!/^SLC-LRN-\d{4,}$/.test(learnerId)) {
+        return json({ ok: false, error: 'Invalid Learner ID format.' }, 400, origin)
+      }
+      if (rawUrl && (!/^https:\/\/[^\s]+$/i.test(rawUrl) || rawUrl.length > 260)) {
+        return json({ ok: false, error: 'Portfolio URL must start with https:// (or leave blank to clear).' }, 400, origin)
+      }
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return json({ ok: false, error: 'Portfolio service unavailable.' }, 503, origin)
+      }
+      const patchUrl = `${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/learners?learner_id=eq.${encodeURIComponent(learnerId)}&status=eq.active`
+      const dbRes = await fetch(patchUrl, {
+        method: 'PATCH',
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({ portfolio_url: rawUrl || null }),
+      })
+      if (!dbRes.ok) {
+        const msg = await dbRes.text().catch(() => '')
+        if (msg.includes('portfolio_url')) {
+          return json({ ok: false, error: 'Portfolio migration not applied yet.' }, 503, origin)
+        }
+        return json({ ok: false, error: 'Could not update portfolio URL.' }, 502, origin)
+      }
+      const rows = (await dbRes.json().catch(() => [])) as Array<{ portfolio_url?: string | null }>
+      if (!rows[0]) return json({ ok: false, error: 'Verified learner not found.' }, 404, origin)
+      return json({ ok: true, learner_id: learnerId, portfolio_url: rows[0].portfolio_url ?? null }, 200, origin)
     }
 
     return json({ error: 'Route not found' }, 404, origin)

@@ -10,6 +10,7 @@ export type CtfDifficulty = 'Easy' | 'Medium' | 'Hard'
 
 export type CtfMission = {
   id: string
+  track?: 'core' | 'pro'
   weekLabel: string
   featured?: boolean
   title: string
@@ -225,5 +226,108 @@ export const CTF_MISSIONS: CtfMission[] = [
       'Submit `dns_port_53` wrapped inside the standard SALTICOR curly braces.',
     ],
     solutionSummary: 'DNS uses port 53 (UDP for standard queries, TCP for larger responses and zone transfers).',
+  },
+  // ── Pro Labs (6 defensive, educational labs — 100% Free Launch) ──────────────
+  {
+    id: 'pro-ctf-01',
+    track: 'pro',
+    weekLabel: 'Pro Lab 01',
+    title: 'API Broken Auth Check',
+    category: 'Web Defense',
+    difficulty: 'Medium',
+    xp: 250,
+    briefing: 'An internal endpoint hides an admin button in the UI but skips server-side role verification. Identify the recommended defensive control token.',
+    artifacts: 'ENDPOINT=POST /api/admin/export\nFINDING=UI_ONLY_ROLE_HIDE\nREMEDIATION_TOKEN=rbac_server_check\nNOTE: Wrap REMEDIATION_TOKEN inside the standard flag wrapper.',
+    flagHash: '4af2024fd7b5ac921c6a3e3602044addaf2521950ff5be397386f4c7ba656b17',
+    hints: [
+      'Client-side UI hiding never protects an API endpoint from direct curl/fetch calls.',
+      'Submit the REMEDIATION_TOKEN wrapped inside the standard SALTICOR curly braces.',
+    ],
+    solutionSummary: 'Every privileged API route must verify authentication and role-based authorization (RBAC) strictly on the server.',
+  },
+  {
+    id: 'pro-ctf-02',
+    track: 'pro',
+    weekLabel: 'Pro Lab 02',
+    title: 'JWT Algorithm Hardening',
+    category: 'Web Defense',
+    difficulty: 'Hard',
+    xp: 350,
+    briefing: 'A token verifier accepted unsigned headers during a security review. Select the safe asymmetric signing verification token from the audit note.',
+    artifacts: 'HEADER_BEFORE={"alg":"none"}\nPOLICY_AFTER=ENFORCE_EXPLICIT_ALLOWLIST\nVERIFY_TOKEN=jwt_rs256_verify',
+    flagHash: 'b33b882a8f8fb6638137f7a686ac226022891314b8f3a898707ab0a1496a88ea',
+    hints: [
+      'Always pin the expected signing algorithm on the server verifier and reject `none`.',
+      'Wrap VERIFY_TOKEN inside the standard SALTICOR curly braces.',
+    ],
+    solutionSummary: 'Enforcing an explicit asymmetric allowlist such as RS256 prevents algorithm-confusion and unsigned-token bypasses.',
+  },
+  {
+    id: 'pro-ctf-03',
+    track: 'pro',
+    weekLabel: 'Pro Lab 03',
+    title: 'SQL Injection Analysis',
+    category: 'Web Defense',
+    difficulty: 'Medium',
+    xp: 250,
+    briefing: 'A code audit flagged string concatenation in a database query. Extract the safe remediation pattern token from the patch review.',
+    artifacts: 'BEFORE=SELECT * FROM users WHERE email = \'\' + input + \'\'\nAFTER=SELECT * FROM users WHERE email = $1\nFIX_TOKEN=param_query_safe',
+    flagHash: '2d0aa55a9a2056a9fb5ed119145664a31a27a6c195113d4622d1a8094b11d737',
+    hints: [
+      'Bound placeholders (`$1` / `?`) keep user input strictly as data rather than executable SQL.',
+      'Wrap FIX_TOKEN inside the standard SALTICOR curly braces.',
+    ],
+    solutionSummary: 'Parameterized queries (prepared statements) eliminate SQL injection by separating query structure from untrusted input.',
+  },
+  {
+    id: 'pro-ctf-04',
+    track: 'pro',
+    weekLabel: 'Pro Lab 04',
+    title: 'SOC Log Forensics',
+    category: 'Log Triage',
+    difficulty: 'Medium',
+    xp: 250,
+    briefing: 'A reverse proxy logged 140 failed login attempts in 20 seconds from one test address. Recover the defensive playbook token from the alert.',
+    artifacts: '09:12:01 POST /login 401 src=203.0.113.42 count=45\n09:12:10 POST /login 401 src=203.0.113.42 count=95\nACTION_TOKEN=log_brute_ip_block',
+    flagHash: '9e55171cd87843c4e752f9a9e804c1351328174c2ac32b1f5de57e2a7c694292',
+    hints: [
+      'High-rate 401 bursts from a single IP indicate automated credential stuffing.',
+      'Wrap ACTION_TOKEN inside the standard SALTICOR curly braces.',
+    ],
+    solutionSummary: 'Combining rate limiting, temporary IP throttling, and failed-login alerting stops automated brute-force waves early.',
+  },
+  {
+    id: 'pro-ctf-05',
+    track: 'pro',
+    weekLabel: 'Pro Lab 05',
+    title: 'Cloud Storage Misconfig',
+    category: 'Networking',
+    difficulty: 'Hard',
+    xp: 350,
+    briefing: 'A posture scanner discovered a public-read flag on an internal backup bucket. Submit the hardened access-control token.',
+    artifacts: 'BUCKET=corp-internal-backups\nBEFORE=acl:public-read\nAFTER=block_public_access:true\nCONTROL_TOKEN=s3_private_acl',
+    flagHash: '1d89c56db7c2a9f17b7cae8fa7f0af835d820510f3d5517a41a9cb619d9b8d6f',
+    hints: [
+      'Internal backups should never grant anonymous read access; use signed URLs when sharing.',
+      'Wrap CONTROL_TOKEN inside the standard SALTICOR curly braces.',
+    ],
+    solutionSummary: 'Enforcing private bucket ACLs and account-level public-access blocks prevents accidental cloud data exposure.',
+  },
+  {
+    id: 'pro-ctf-06',
+    track: 'pro',
+    weekLabel: 'Pro Lab 06',
+    title: 'Incident Triage Containment',
+    category: 'AI Prompt Safety',
+    difficulty: 'Hard',
+    xp: 350,
+    briefing: 'After detecting anomalous outbound traffic from a sandbox worker, identify the immediate first containment action token.',
+    artifacts: 'ALERT=ANOMALOUS_EGRESS_SANDBOX_04\nPHASE=CONTAINMENT\nSTEP_1_TOKEN=ir_contain_isolate\nNOTE: Wrap STEP_1_TOKEN inside the standard flag wrapper.',
+    flagHash: '1cb130769c9b6f8febe4db276a50cc49d2bf51156edc398d50f0d2eb6e015e6e',
+    hints: [
+      'During active triage, isolate the affected host before wiping so forensic evidence stays intact.',
+      'Wrap STEP_1_TOKEN inside the standard SALTICOR curly braces.',
+    ],
+    solutionSummary: 'Network isolation stops lateral movement and exfiltration while preserving logs and memory for post-incident investigation.',
   },
 ]

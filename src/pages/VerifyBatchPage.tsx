@@ -7,10 +7,13 @@ type BatchResult = {
   learner_id: string
   full_name: string | null
   department: string | null
+  college_squad?: string | null
   score: number | null
   focus_verified: boolean
   xp_points: number
   practice_solved_count: number
+  ctf_xp?: number
+  portfolio_url?: string | null
   status: 'VERIFIED' | 'NOT_FOUND'
 }
 
@@ -27,15 +30,42 @@ export function VerifyBatchPage() {
   const [errorMsg, setErrorMsg] = useState('')
   const [results, setResults] = useState<BatchResult[]>([])
   const [copied, setCopied] = useState(false)
+  const [minXp, setMinXp] = useState('')
+  const [deptFilter, setDeptFilter] = useState('')
+  const [squadFilter, setSquadFilter] = useState('')
+  const [hasPortfolioOnly, setHasPortfolioOnly] = useState(false)
 
   const parsedIds = useMemo(() => parseLearnerIds(rawInput), [rawInput])
 
-  const stats = useMemo(() => {
-    const verified = results.filter(r => r.status === 'VERIFIED').length
-    const notFound = results.length - verified
-    const focus = results.filter(r => r.status === 'VERIFIED' && r.focus_verified).length
-    return { verified, notFound, focus }
+  const deptOptions = useMemo(() => {
+    const s = new Set<string>()
+    for (const r of results) if (r.department?.trim()) s.add(r.department.trim())
+    return Array.from(s).sort()
   }, [results])
+
+  const squadOptions = useMemo(() => {
+    const s = new Set<string>()
+    for (const r of results) if (r.college_squad?.trim()) s.add(r.college_squad.trim())
+    return Array.from(s).sort()
+  }, [results])
+
+  const filteredResults = useMemo(() => {
+    const min = minXp.trim() === '' ? 0 : Math.max(0, Number(minXp) || 0)
+    return results.filter(r => {
+      if (min > 0 && Number(r.xp_points ?? 0) < min) return false
+      if (deptFilter && (r.department ?? '').trim() !== deptFilter) return false
+      if (squadFilter && (r.college_squad ?? '').trim() !== squadFilter) return false
+      if (hasPortfolioOnly && !(r.portfolio_url && /^https:\/\//i.test(r.portfolio_url.trim()))) return false
+      return true
+    })
+  }, [results, minXp, deptFilter, squadFilter, hasPortfolioOnly])
+
+  const stats = useMemo(() => {
+    const verified = filteredResults.filter(r => r.status === 'VERIFIED').length
+    const notFound = filteredResults.length - verified
+    const focus = filteredResults.filter(r => r.status === 'VERIFIED' && r.focus_verified).length
+    return { verified, notFound, focus }
+  }, [filteredResults])
 
   const handleVerify = async () => {
     setErrorMsg('')
@@ -69,19 +99,32 @@ export function VerifyBatchPage() {
   }
 
   const exportCsv = () => {
-    const header = ['ID', 'LEARNER', 'TRACK', 'SCORE', 'SEAL', 'XP', 'PRACTICE_SOLVED', 'STATUS']
-    const escape = (v: string | number | null) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const header = [
+      'LEARNER_ID',
+      'FULL_NAME',
+      'DEPARTMENT',
+      'COLLEGE_SQUAD',
+      'XP_POINTS',
+      'PRACTICE_SOLVED',
+      'CTF_XP',
+      'SCORE_PERCENT',
+      'PORTFOLIO_URL',
+      'VERIFY_STATUS',
+    ]
+    const escape = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`
     const lines = [
       header.join(','),
-      ...results.map(r =>
+      ...filteredResults.map(r =>
         [
           r.learner_id,
           r.full_name ?? '',
           r.department ?? '',
-          r.score !== null ? `${r.score}%` : r.practice_solved_count > 0 ? `${r.practice_solved_count} Qs` : 'Exam N/A',
-          r.status === 'VERIFIED' ? (r.focus_verified ? 'FOCUS-VERIFIED' : 'STANDARD') : 'N/A',
-          r.xp_points,
-          r.practice_solved_count,
+          r.college_squad ?? '',
+          r.xp_points ?? 0,
+          r.practice_solved_count ?? 0,
+          r.ctf_xp ?? 0,
+          r.score !== null ? r.score : '',
+          r.portfolio_url ?? '',
           r.status,
         ]
           .map(escape)
@@ -100,7 +143,7 @@ export function VerifyBatchPage() {
   const copySummary = async () => {
     const lines = [
       `SALTICOR Bulk Verification (${stats.verified} Verified / ${stats.notFound} Not Found / ${stats.focus} Focus-Verified)`,
-      ...results.map(
+      ...filteredResults.map(
         r =>
           `${r.learner_id} | ${r.status} | ${r.full_name ?? '—'} | ${r.department ?? '—'} | ${
             r.score !== null ? `${r.score}%` : `${r.practice_solved_count} Qs`
@@ -229,6 +272,51 @@ export function VerifyBatchPage() {
               </div>
             </div>
 
+            {/* Recruiter Shortlist Filters */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', padding: 12, background: 'rgba(11,17,27,0.7)', border: '1px solid rgba(200,214,232,0.12)' }}>
+              <input
+                type="number"
+                min={0}
+                value={minXp}
+                onChange={e => setMinXp(e.target.value)}
+                placeholder="Min XP"
+                style={{ width: 105, padding: '7px 10px', background: '#05080d', border: '1px solid rgba(200,214,232,0.2)', color: '#f8fafc', fontFamily: 'monospace', fontSize: 12 }}
+              />
+              <select
+                value={deptFilter}
+                onChange={e => setDeptFilter(e.target.value)}
+                style={{ padding: '7px 10px', background: '#05080d', border: '1px solid rgba(200,214,232,0.2)', color: '#f8fafc', fontSize: 12.5 }}
+              >
+                <option value="">All Tracks / Dept</option>
+                {deptOptions.map(d => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+              {squadOptions.length > 0 && (
+                <select
+                  value={squadFilter}
+                  onChange={e => setSquadFilter(e.target.value)}
+                  style={{ padding: '7px 10px', background: '#05080d', border: '1px solid rgba(200,214,232,0.2)', color: '#f8fafc', fontSize: 12.5 }}
+                >
+                  <option value="">All Squads</option>
+                  {squadOptions.map(s => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              )}
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: 'monospace', fontSize: 12, color: '#cbd5e1', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={hasPortfolioOnly}
+                  onChange={e => setHasPortfolioOnly(e.target.checked)}
+                />
+                Has Portfolio Link
+              </label>
+              <span style={{ marginLeft: 'auto', fontFamily: 'monospace', fontSize: 11.5, color: '#94a8c4' }}>
+                Shortlist: {filteredResults.length}/{results.length}
+              </span>
+            </div>
+
             <div style={{ overflowX: 'auto', background: 'rgba(11,17,27,0.9)', border: '1px solid rgba(200,214,232,0.16)' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
@@ -243,10 +331,17 @@ export function VerifyBatchPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {results.map(r => (
+                  {filteredResults.map(r => (
                     <tr key={r.learner_id} style={{ borderBottom: '1px solid rgba(200,214,232,0.08)' }}>
                       <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#f8fafc', whiteSpace: 'nowrap' }}>{r.learner_id}</td>
-                      <td style={{ padding: '10px 12px', color: r.full_name ? '#e2e8f0' : '#64748b' }}>{r.full_name ?? '—'}</td>
+                      <td style={{ padding: '10px 12px', color: r.full_name ? '#e2e8f0' : '#64748b' }}>
+                        <span>{r.full_name ?? '—'}</span>
+                        {r.portfolio_url && /^https:\/\//i.test(r.portfolio_url) && (
+                          <a href={r.portfolio_url} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 8, fontSize: 11, fontFamily: 'monospace', color: '#6ee7b7', textDecoration: 'none' }}>
+                            Portfolio ↗
+                          </a>
+                        )}
+                      </td>
                       <td style={{ padding: '10px 12px', color: '#9fb3ce' }}>{r.department ?? '—'}</td>
                       <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#f8fafc' }}>
                         {r.status !== 'VERIFIED'

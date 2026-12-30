@@ -151,9 +151,21 @@ const STATIC_SEO: Record<string, SeoConfig> = {
     robots: 'noindex, nofollow',
   },
   '/pro': {
-    title: 'Pro Hub | SALTICOR',
-    description: 'Server-gated cheat-sheets, AI mock interviewer, resume reviewer, and verified transcript for SALTICOR learners.',
+    title: 'Career Hub | SALTICOR',
+    description: 'Printable cheat-sheets, AI mock interviewer, resume reviewer, and verified transcript for SALTICOR learners.',
     robots: 'noindex, nofollow',
+  },
+  '/placement': {
+    title: 'Placement Hub | SALTICOR',
+    description: 'Free launch career, portfolio, interview, and recruiter verification hub for SALTICOR learners.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/placement`,
+  },
+  '/squad-quiz': {
+    title: 'Squad Quiz Builder | SALTICOR',
+    description: 'Build and share zero-cost club or college tech quizzes via URL link.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/squad-quiz`,
   },
 }
 

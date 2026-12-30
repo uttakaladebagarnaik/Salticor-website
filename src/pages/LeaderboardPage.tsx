@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
   Award,
   ChevronDown,
+  Copy,
   Crown,
   RotateCcw,
   Search,
+  Share2,
   ShieldCheck,
   Sparkles,
   Trophy,
@@ -16,6 +18,7 @@ import {
 import { supabase } from '../supabase'
 import { getApiBase } from '../lib/api'
 import { readVerifiedLearner } from '../components/LearnerAccessGate'
+import { FlexCardModal } from '../components/FlexCardModal'
 
 type LeaderboardEntry = {
   rank: number
@@ -31,6 +34,7 @@ type LeaderboardEntry = {
   practice_solved_count?: number
   ctf_xp?: number
   college_squad?: string | null
+  portfolio_url?: string | null
   photo_data_url: string | null
 }
 
@@ -133,10 +137,13 @@ function CyberSkillWeb({
 }
 
 export function LeaderboardPage() {
+  const [searchParams] = useSearchParams()
   const [rows, setRows] = useState<LeaderboardEntry[]>([])
   const [dept, setDept] = useState('')
   const [subtrackFilter, setSubtrackFilter] = useState('')
-  const [squadFilter, setSquadFilter] = useState('')
+  const [squadFilter, setSquadFilter] = useState(() => searchParams.get('squad')?.trim() ?? '')
+  const [squadCopied, setSquadCopied] = useState(false)
+  const [flexSquad, setFlexSquad] = useState<{ name: string; rank: number; xp: number; members: number } | null>(null)
   const [squadInput, setSquadInput] = useState('')
   const [squadMsg, setSquadMsg] = useState('')
   const [squadBusy, setSquadBusy] = useState(false)
@@ -246,7 +253,21 @@ export function LeaderboardPage() {
       if (sortBy === 'name') return a.full_name.localeCompare(b.full_name)
       return b.xp_points - a.xp_points || Number(b.score_percentage ?? 0) - Number(a.score_percentage ?? 0)
     })
-  }, [rows, subtrackFilter, focusOnly, query, sortBy])
+  }, [rows, subtrackFilter, squadFilter, focusOnly, query, sortBy])
+
+  const copySquadLink = async () => {
+    const target = squadFilter.trim()
+    const url = target
+      ? `${window.location.origin}/leaderboard?squad=${encodeURIComponent(target)}`
+      : `${window.location.origin}/leaderboard`
+    try {
+      await navigator.clipboard.writeText(url)
+      setSquadCopied(true)
+      setTimeout(() => setSquadCopied(false), 1600)
+    } catch {
+      setSquadCopied(false)
+    }
+  }
 
   const resetFilters = () => {
     setDept('')
@@ -351,9 +372,14 @@ export function LeaderboardPage() {
             <Sparkles size={14} color="#ff5d73" /> How to Rank Higher
             <ChevronDown size={14} style={{ transform: showHowTo ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
           </button>
-          <Link to="/join" target="_blank" rel="noopener noreferrer" className="button button-small button-red">
-            JOIN &amp; COMPETE <ArrowRight size={14} />
-          </Link>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <Link to="/squad-quiz" className="button button-small button-outline">
+              Create Club / Dept Quiz →
+            </Link>
+            <Link to="/join" target="_blank" rel="noopener noreferrer" className="button button-small button-red">
+              JOIN &amp; COMPETE <ArrowRight size={14} />
+            </Link>
+          </div>
         </div>
         {showHowTo && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 12.5, color: '#c8d6e8', borderTop: '1px solid rgba(200,214,232,0.14)', paddingTop: 10 }}>
@@ -389,12 +415,20 @@ export function LeaderboardPage() {
           </div>
           {squadMsg && <div style={{ fontSize: 12, color: '#7dd3fc' }}>{squadMsg}</div>}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-            {topSquads.list.map(sq => (
-              <div key={sq.name} style={{ padding: '10px 12px', background: '#060a13', border: '1px solid var(--line)', display: 'grid', gap: 3 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#f4f7fb' }}>{sq.name}</div>
+            {topSquads.list.map((sq, idx) => (
+              <div key={sq.name} style={{ padding: '10px 12px', background: '#060a13', border: '1px solid var(--line)', display: 'grid', gap: 6 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#f4f7fb' }}>#{idx + 1} {sq.name}</div>
                 <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#8fa6c4' }}>
                   {sq.members} member{sq.members === 1 ? '' : 's'} · <span style={{ color: '#ff5d73', fontWeight: 700 }}>{sq.xp} XP</span>
                 </div>
+                <button
+                  type="button"
+                  className="button button-small button-outline"
+                  style={{ width: 'fit-content', fontSize: 11, padding: '4px 8px' }}
+                  onClick={() => setFlexSquad({ name: sq.name, rank: idx + 1, xp: sq.xp, members: sq.members })}
+                >
+                  <Share2 size={11} /> Flex Squad Card
+                </button>
               </div>
             ))}
           </div>
@@ -430,16 +464,21 @@ export function LeaderboardPage() {
             </select>
 
             {squads.length > 0 && (
-              <select
-                value={squadFilter}
-                onChange={e => setSquadFilter(e.target.value)}
-                style={{ padding: '7px 10px', background: '#060a13', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
-              >
-                <option value="">All Squads / Colleges</option>
-                {squads.map(sq => (
-                  <option key={sq} value={sq}>{sq}</option>
-                ))}
-              </select>
+              <>
+                <select
+                  value={squadFilter}
+                  onChange={e => setSquadFilter(e.target.value)}
+                  style={{ padding: '7px 10px', background: '#060a13', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
+                >
+                  <option value="">All Squads / Colleges</option>
+                  {squads.map(sq => (
+                    <option key={sq} value={sq}>{sq}</option>
+                  ))}
+                </select>
+                <button type="button" className="button button-small button-outline" onClick={() => void copySquadLink()}>
+                  <Copy size={13} /> {squadCopied ? 'Copied!' : 'Copy Squad Link'}
+                </button>
+              </>
             )}
 
             <select
@@ -626,6 +665,17 @@ export function LeaderboardPage() {
                           {r.college_squad.trim()}
                         </span>
                       )}
+                      {r.portfolio_url?.trim() && /^https:\/\//i.test(r.portfolio_url.trim()) && (
+                        <a
+                          href={r.portfolio_url.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={e => e.stopPropagation()}
+                          style={{ marginLeft: 8, fontSize: 11, fontFamily: 'monospace', color: '#6ee7b7', textDecoration: 'none' }}
+                        >
+                          Portfolio ↗
+                        </a>
+                      )}
                     </td>
                     <td style={{ padding: '10px 8px', fontFamily: 'monospace', fontSize: 12, color: '#94a8c4' }}>{r.learner_id}</td>
                     <td style={{ padding: '10px 8px', color: '#c8d6e8' }}>
@@ -764,6 +814,19 @@ export function LeaderboardPage() {
             <CyberSkillWeb subtrack={selected.subtrack} department={selected.department} score={selected.score_percentage} />
           </div>
         </div>
+      )}
+
+      {flexSquad && (
+        <FlexCardModal
+          payload={{
+            title: `Squad #${flexSquad.rank}: ${flexSquad.name}`,
+            subtitle: `${flexSquad.members} member${flexSquad.members === 1 ? '' : 's'} on Campus Wars`,
+            metricLabel: 'Total Squad XP',
+            metricValue: `${flexSquad.xp} XP`,
+            accent: '#f59e0b',
+          }}
+          onClose={() => setFlexSquad(null)}
+        />
       )}
 
       <div style={{ marginTop: 20 }}>

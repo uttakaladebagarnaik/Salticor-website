@@ -5,10 +5,12 @@ import {
   Copy,
   KeyRound,
   Lightbulb,
+  Share2,
   Terminal,
   Wrench,
   X,
 } from 'lucide-react'
+import { FlexCardModal } from '../components/FlexCardModal'
 import {
   CTF_CATEGORIES,
   CTF_MISSIONS,
@@ -20,6 +22,7 @@ import { Practice3DShell } from '../components/Practice3DShell'
 import { syncLocalXpToLeaderboard, type SyncStatus } from '../lib/xpSync'
 
 type StatusFilter = 'All' | 'Solved' | 'Unsolved'
+type TrackFilter = 'all' | 'core' | 'pro'
 
 type CtfProgress = {
   solvedIds: string[]
@@ -87,6 +90,7 @@ function diffClass(d: CtfDifficulty) {
 export function CtfPage() {
   const [progress, setProgress] = useState<CtfProgress>(loadProgress)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
+  const [trackFilter, setTrackFilter] = useState<TrackFilter>('all')
   const [diffFilter, setDiffFilter] = useState<'All' | CtfDifficulty>('All')
   const [catFilter, setCatFilter] = useState<'All' | CtfCategory>('All')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
@@ -98,6 +102,7 @@ export function CtfPage() {
   const [verifying, setVerifying] = useState(false)
   const [hintsShown, setHintsShown] = useState<Record<string, number>>({})
   const [copied, setCopied] = useState(false)
+  const [showFlex, setShowFlex] = useState(false)
 
   const [decoderOpen, setDecoderOpen] = useState(false)
   const [decInput, setDecInput] = useState('')
@@ -125,9 +130,14 @@ export function CtfPage() {
     return () => clearTimeout(timer)
   }, [progress.xp, progress.solvedIds.length])
 
+  const coreCount = useMemo(() => CTF_MISSIONS.filter(m => (m.track ?? 'core') === 'core').length, [])
+  const proCount = useMemo(() => CTF_MISSIONS.filter(m => m.track === 'pro').length, [])
+
   const filtered = useMemo(
     () =>
       CTF_MISSIONS.filter(m => {
+        const mTrack = m.track ?? 'core'
+        if (trackFilter !== 'all' && mTrack !== trackFilter) return false
         if (diffFilter !== 'All' && m.difficulty !== diffFilter) return false
         if (catFilter !== 'All' && m.category !== catFilter) return false
         const isSolved = progress.solvedIds.includes(m.id)
@@ -135,7 +145,7 @@ export function CtfPage() {
         if (statusFilter === 'Unsolved' && isSolved) return false
         return true
       }),
-    [diffFilter, catFilter, statusFilter, progress.solvedIds],
+    [trackFilter, diffFilter, catFilter, statusFilter, progress.solvedIds],
   )
 
   useEffect(() => {
@@ -178,6 +188,9 @@ export function CtfPage() {
             xp: prev.solvedIds.includes(selected.id) ? prev.xp : prev.xp + selected.xp,
           }))
           setFeedback({ ok: true, text: `Flag verified · +${selected.xp} CTF XP awarded.` })
+          if (selected.track === 'pro') {
+            setShowFlex(true)
+          }
         } else {
           setFeedback({ ok: true, text: 'Flag verified. Mission already cleared.' })
         }
@@ -218,6 +231,29 @@ export function CtfPage() {
           <span className="ps-mono" style={{ fontSize: 12, color: '#71717a' }}>
             {progress.solvedIds.length}/{CTF_MISSIONS.length} Solved · {progress.xp} XP · {rankTitle}
           </span>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <button
+            type="button"
+            className={`ps-btn ps-btn-sm ${trackFilter === 'all' ? 'ps-btn-primary' : 'ps-btn-secondary'}`}
+            onClick={() => setTrackFilter('all')}
+          >
+            All ({CTF_MISSIONS.length})
+          </button>
+          <button
+            type="button"
+            className={`ps-btn ps-btn-sm ${trackFilter === 'core' ? 'ps-btn-primary' : 'ps-btn-secondary'}`}
+            onClick={() => setTrackFilter('core')}
+          >
+            Core Missions ({coreCount})
+          </button>
+          <button
+            type="button"
+            className={`ps-btn ps-btn-sm ${trackFilter === 'pro' ? 'ps-btn-primary' : 'ps-btn-secondary'}`}
+            onClick={() => setTrackFilter('pro')}
+          >
+            Pro Labs ({proCount})
+          </button>
         </div>
         <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
           <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => setDecoderOpen(true)}>
@@ -284,11 +320,15 @@ export function CtfPage() {
                       {solved ? '✓ ' : ''}
                       {m.title}
                     </span>
-                    {m.featured && (
+                    {m.track === 'pro' ? (
+                      <span className="ps-badge easy" style={{ fontSize: 9.5, height: 18, padding: '0 6px' }}>
+                        Pro Lab · Free Launch
+                      </span>
+                    ) : m.featured ? (
                       <span className="ps-badge hard" style={{ fontSize: 9.5, height: 18, padding: '0 6px' }}>
                         THIS WEEK&apos;S DROP
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, color: '#71717a' }}>
                     <span className={`ps-diff-dot ${diffClass(m.difficulty)}`} />
@@ -311,6 +351,7 @@ export function CtfPage() {
                 </h1>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                   <span className="ps-badge">{selected.weekLabel}</span>
+                  {selected.track === 'pro' && <span className="ps-badge easy">Pro Lab · Free Launch</span>}
                   <span className={`ps-badge ${diffClass(selected.difficulty)}`}>{selected.difficulty}</span>
                   <span className="ps-badge">{selected.category}</span>
                   <span className="ps-mono" style={{ fontSize: 12, color: '#a1a1aa' }}>+{selected.xp} XP</span>
@@ -384,7 +425,12 @@ export function CtfPage() {
 
             {isSolved && (
               <div className="ps-nested" style={{ display: 'grid', gap: 6 }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#6ee7b7' }}>Solution Summary</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: '#6ee7b7' }}>Solution Summary</div>
+                  <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => setShowFlex(true)}>
+                    <Share2 size={12} /> Share Card
+                  </button>
+                </div>
                 <p style={{ margin: 0, fontSize: 13.5, color: '#d4d4d8', lineHeight: 1.6 }}>{selected.solutionSummary}</p>
               </div>
             )}
@@ -468,6 +514,18 @@ export function CtfPage() {
             </div>
           </div>
         </div>
+      )}
+      {showFlex && (
+        <FlexCardModal
+          payload={{
+            title: selected.track === 'pro' ? 'Pro CTF Lab Cleared' : 'CTF Mission Cleared',
+            subtitle: `${selected.title} · ${selected.category}`,
+            metricLabel: 'Mission XP',
+            metricValue: `+${selected.xp} XP`,
+            accent: '#10b981',
+          }}
+          onClose={() => setShowFlex(false)}
+        />
       )}
     </Practice3DShell>
   )

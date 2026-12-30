@@ -9,10 +9,12 @@ import {
   RotateCcw,
   Search,
   Send,
+  Share2,
   Sparkles,
   X,
   XCircle,
 } from 'lucide-react'
+import { FlexCardModal } from '../components/FlexCardModal'
 import {
   CONCEPT_QUESTIONS,
   DSA_PROBLEMS,
@@ -171,6 +173,7 @@ export function PracticePage() {
   // AI Tutor Drawer
   const [shardDoubtOverride, setShardDoubtOverride] = useState<DsaShardItem | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [showFlex, setShowFlex] = useState(false)
   const [doubtInput, setDoubtInput] = useState('')
   const [doubtBusy, setDoubtBusy] = useState(false)
   const [doubtMessages, setDoubtMessages] = useState<DoubtMessage[]>([])
@@ -475,6 +478,9 @@ export function PracticePage() {
               <div className="ps-progress-fill" style={{ width: `${pctDone}%` }} />
             </div>
           </div>
+          <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => setShowFlex(true)}>
+            <Share2 size={13} /> Share
+          </button>
           <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => setDrawerOpen(true)}>
             <Sparkles size={13} color="#e11d48" /> AI Tutor
           </button>
@@ -1036,6 +1042,18 @@ export function PracticePage() {
             </form>
           </div>
         </div>
+      )}
+      {showFlex && (
+        <FlexCardModal
+          payload={{
+            title: 'Practice Milestone',
+            subtitle: `${totalSolved} Solved · ${progress.streak}d Streak`,
+            metricLabel: 'Total Practice XP',
+            metricValue: `${progress.xp} XP`,
+            accent: '#e11d48',
+          }}
+          onClose={() => setShowFlex(false)}
+        />
       )}
     </Practice3DShell>
   )

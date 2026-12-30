@@ -30,8 +30,9 @@ const LearnerExamPage = lazy(() => import('./pages/LearnerExamPage').then(m => (
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then(m => ({ default: m.LeaderboardPage })))
 const VerifyBatchPage = lazy(() => import('./pages/VerifyBatchPage').then(m => ({ default: m.VerifyBatchPage })))
 const TerminalPage = lazy(() => import('./pages/TerminalPage').then(m => ({ default: m.TerminalPage })))
-const PricingPage = lazy(() => import('./pages/PricingPage').then(m => ({ default: m.PricingPage })))
 const ProHubPage = lazy(() => import('./pages/ProHubPage').then(m => ({ default: m.ProHubPage })))
+const PlacementPage = lazy(() => import('./pages/PlacementPage').then(m => ({ default: m.PlacementPage })))
+const SquadQuizPage = lazy(() => import('./pages/SquadQuizPage').then(m => ({ default: m.SquadQuizPage })))
 const PracticePage = lazy(() => import('./pages/PracticePage').then(m => ({ default: m.PracticePage })))
 const CtfPage = lazy(() => import('./pages/CtfPage').then(m => ({ default: m.CtfPage })))
 import { useAuth } from './auth'
@@ -107,8 +108,8 @@ function Header() {
               {label}
             </NavLink>
           ))}
-          <NavLink to="/pricing" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
-            Plans
+          <NavLink to="/placement" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+            Placement
           </NavLink>
           <div className="nav-more">
             <button type="button" className="nav-link nav-more-button">
@@ -195,8 +196,8 @@ function Header() {
               Bulk Verify
               <ShieldCheck size={14} />
             </Link>
-            <Link to="/pricing">
-              Plans
+            <Link to="/placement">
+              Placement
               <ArrowUpRight size={14} />
             </Link>
             <Link to="/practice" target="_blank" rel="noopener noreferrer">
@@ -259,7 +260,7 @@ function Footer() {
 
 function PageFrame({ children }: { children: ReactNode }) {
   const location = useLocation()
-  const isStandaloneArena = location.pathname === '/practice' || location.pathname === '/ctf' || location.pathname === '/terminal' || location.pathname === '/pro'
+  const isStandaloneArena = location.pathname === '/practice' || location.pathname === '/ctf' || location.pathname === '/terminal' || location.pathname === '/pro' || location.pathname === '/placement'
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }) }, [location.pathname])
   if (isStandaloneArena) return <>{children}</>
   return (
@@ -1859,8 +1860,10 @@ export default function App() {
         <Route path="/leaderboard" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading leaderboard…</div></div>}><LeaderboardPage /></Suspense>} />
         <Route path="/verify-batch" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading bulk verification…</div></div>}><VerifyBatchPage /></Suspense>} />
         <Route path="/terminal" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading virtual terminal…</div></div>}><TerminalPage /></Suspense>} />
-        <Route path="/pricing" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading plans…</div></div>}><PricingPage /></Suspense>} />
-        <Route path="/pro" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Pro Hub…</div></div>}><ProHubPage /></Suspense>} />
+        <Route path="/pricing" element={<div className="content-page wrap" style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', textAlign: 'center', gap: 16 }}><div><div className="eyebrow" style={{ justifyContent: 'center' }}>LAUNCH MONTH</div><h1 style={{ margin: '8px 0' }}>All SALTICOR tools are <span style={{ color: '#10b981' }}>100% free</span> during Launch Month</h1><p style={{ color: '#a1a1aa', maxWidth: 520, margin: '0 auto 20px' }}>Unlock Cheat-Sheet Packs, AI Mock Interviewer, Resume &amp; GitHub Reviewer, and your verified transcript free with your SLC-LRN-XXXX Learner ID.</p><Link to="/pro" className="button button-red">Open Career Hub <ArrowRight size={15} /></Link></div></div>} />
+        <Route path="/pro" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Career Hub…</div></div>}><ProHubPage /></Suspense>} />
+        <Route path="/placement" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Placement Hub…</div></div>}><PlacementPage /></Suspense>} />
+        <Route path="/squad-quiz" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Squad Quiz…</div></div>}><SquadQuizPage /></Suspense>} />
         <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arena…</div></div>}><PracticePage /></Suspense>} />
         <Route path="/ctf" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading CTF arena…</div></div>}><CtfPage /></Suspense>} />
         <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
