@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  AlertCircle,
   Camera,
   CameraOff,
   FileText,
   Lock,
+  MessageSquare,
   Mic,
   MicOff,
   PhoneOff,
@@ -14,6 +16,7 @@ import {
   Video,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react'
 import { HrAvatar3D, type AvatarMode } from './HrAvatar3D'
 import { getApiBase } from '../../lib/api'
@@ -60,10 +63,7 @@ function scoreVoice(v: SpeechSynthesisVoice): number {
 }
 
 function cleanSpeechText(raw: string): string {
-  return raw
-    .replace(/[*_`#>•]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return raw.replace(/[*_`#>•]+/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
 function initialsOf(name: string): string {
@@ -74,6 +74,12 @@ function initialsOf(name: string): string {
     .join('')
     .slice(0, 2)
     .toUpperCase()
+}
+
+function formatTimer(secs: number): string {
+  const m = Math.floor(secs / 60).toString().padStart(2, '0')
+  const s = (secs % 60).toString().padStart(2, '0')
+  return `${m}:${s}`
 }
 
 async function extractPdfTextOnDevice(file: File): Promise<string> {
@@ -114,7 +120,7 @@ export function InterviewRoom({
   const [extractingPdf, setExtractingPdf] = useState(false)
   const [role, setRole] = useState('Full-Stack Developer')
   const [difficulty, setDifficulty] = useState('Fresher')
-  const [learnerPhoto, setLearnerPhoto] = useState<string>('')
+  const [learnerPhoto, setLearnerPhoto] = useState('')
 
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [answerInput, setAnswerInput] = useState('')
@@ -124,10 +130,14 @@ export function InterviewRoom({
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [isListening, setIsListening] = useState(false)
   const [micBlocked, setMicBlocked] = useState(false)
+  const [showMicHelp, setShowMicHelp] = useState(false)
   const [isReviewingCv, setIsReviewingCv] = useState(false)
   const [lastAiText, setLastAiText] = useState('')
   const [scorecard, setScorecard] = useState('')
-  const [fallbackUsed, setFallbackUsed] = useState(false)
+  const [fallbackStatus, setFallbackStatus] = useState('')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [callSeconds, setCallSeconds] = useState(0)
+  const [micLevels, setMicLevels] = useState<number[]>([3, 3, 3, 3, 3])
 
   // Voices
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
@@ -137,9 +147,13 @@ export function InterviewRoom({
   const [camOn, setCamOn] = useState(false)
   const [camError, setCamError] = useState('')
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const streamRef = useRef<MediaStream | null>(null)
+  const camStreamRef = useRef<MediaStream | null>(null)
 
+  // Mic & Analyser
   const recRef = useRef<SpeechRecInstance | null>(null)
+  const audioStreamRef = useRef<MediaStream | null>(null)
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const rafRef = useRef<number | null>(null)
   const wantMicRef = useRef(false)
   const reviewTimerRef = useRef<number | null>(null)
   const chatEndRef = useRef<HTMLDivElement | null>(null)
@@ -174,6 +188,14 @@ export function InterviewRoom({
     }
   }, [cvKey, learnerId, cvText, cvFileName])
 
+  // Call timer
+  useEffect(() => {
+    if (step !== 'call') return
+    setCallSeconds(0)
+    const id = window.setInterval(() => setCallSeconds(s => s + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [step])
+
   // Load & sort natural voices
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
@@ -195,12 +217,12 @@ export function InterviewRoom({
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [turns, busy])
+  }, [turns, busy, drawerOpen])
 
   const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(t => t.stop())
-      streamRef.current = null
+    if (camStreamRef.current) {
+      camStreamRef.current.getTracks().forEach(t => t.stop())
+      camStreamRef.current = null
     }
     if (videoRef.current) videoRef.current.srcObject = null
     setCamOn(false)
@@ -218,7 +240,7 @@ export function InterviewRoom({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       })
-      streamRef.current = stream
+      camStreamRef.current = stream
       setCamOn(true)
       requestAnimationFrame(() => {
         if (videoRef.current) {
@@ -227,8 +249,51 @@ export function InterviewRoom({
         }
       })
     } catch {
-      setCamError('Camera off / blocked')
+      setCamError('Camera off')
       setCamOn(false)
+    }
+  }
+
+  const stopMicAnalyser = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (audioStreamRef.current) {
+      audioStreamRef.current.getTracks().forEach(t => t.stop())
+      audioStreamRef.current = null
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {})
+      audioCtxRef.current = null
+    }
+    setMicLevels([3, 3, 3, 3, 3])
+  }
+
+  const startMicAnalyser = (stream: MediaStream) => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      audioCtxRef.current = ctx
+      const source = ctx.createMediaStreamSource(stream)
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 64
+      source.connect(analyser)
+      const buf = new Uint8Array(analyser.frequencyBinCount)
+
+      const tick = () => {
+        analyser.getByteFrequencyData(buf)
+        const bars = [0, 2, 4, 6, 8].map(i => {
+          const val = buf[i] ?? 0
+          return Math.max(3, Math.min(14, Math.round((val / 255) * 14) + 2))
+        })
+        setMicLevels(bars)
+        rafRef.current = requestAnimationFrame(tick)
+      }
+      rafRef.current = requestAnimationFrame(tick)
+    } catch {
+      // Ignore analyser failures on older browsers
     }
   }
 
@@ -241,12 +306,14 @@ export function InterviewRoom({
     } catch {
       // ignore
     }
+    stopMicAnalyser()
   }
 
   useEffect(() => {
     return () => {
       wantMicRef.current = false
       stopCamera()
+      stopMicAnalyser()
       try {
         window.speechSynthesis?.cancel()
         recRef.current?.stop()
@@ -260,9 +327,7 @@ export function InterviewRoom({
   const triggerBriefCvLook = () => {
     if (reviewTimerRef.current) window.clearTimeout(reviewTimerRef.current)
     setIsReviewingCv(true)
-    reviewTimerRef.current = window.setTimeout(() => {
-      setIsReviewingCv(false)
-    }, 2400)
+    reviewTimerRef.current = window.setTimeout(() => setIsReviewingCv(false), 2400)
   }
 
   const speakText = (raw: string) => {
@@ -301,30 +366,22 @@ export function InterviewRoom({
           if (e.results[i].isFinal) finals += txt + ' '
           else interims += txt + ' '
         }
-        if (finals.trim()) {
-          setAnswerInput(prev => `${prev} ${finals.trim()}`.trim())
-        }
+        if (finals.trim()) setAnswerInput(prev => `${prev} ${finals.trim()}`.trim())
         setInterimText(interims.trim())
       }
       rec.onerror = err => {
         if (err?.error === 'not-allowed' || err?.error === 'service-not-allowed') {
           setMicBlocked(true)
-          wantMicRef.current = false
-          setIsListening(false)
-          setInterimText('')
+          setShowMicHelp(true)
+          stopMic()
         }
       }
       rec.onend = () => {
         setInterimText('')
         if (wantMicRef.current) {
-          // Auto-restart cleanly if user pauses mid-sentence while Mic is still ON
-          try {
-            window.setTimeout(() => {
-              if (wantMicRef.current) startRecInstance()
-            }, 180)
-          } catch {
-            setIsListening(false)
-          }
+          window.setTimeout(() => {
+            if (wantMicRef.current) startRecInstance()
+          }, 180)
         } else {
           setIsListening(false)
         }
@@ -337,18 +394,40 @@ export function InterviewRoom({
     }
   }
 
-  const toggleMic = () => {
-    if (!getSpeechRecognitionCtor()) return
+  const enableMicWithPermission = async () => {
     if (isListening || wantMicRef.current) {
       stopMic()
       return
     }
     setMicBlocked(false)
+    setShowMicHelp(false)
     try {
       window.speechSynthesis?.cancel()
       setIsSpeaking(false)
     } catch {
       // ignore
+    }
+
+    // Step 1: Explicitly probe getUserMedia FIRST inside the click gesture
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMicBlocked(true)
+      setShowMicHelp(true)
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      audioStreamRef.current = stream
+      startMicAnalyser(stream)
+    } catch {
+      setMicBlocked(true)
+      setShowMicHelp(true)
+      return
+    }
+
+    // Step 2: Start SpeechRecognition only after permission is granted
+    if (!getSpeechRecognitionCtor()) {
+      setShowMicHelp(false)
+      return
     }
     wantMicRef.current = true
     startRecInstance()
@@ -418,13 +497,17 @@ export function InterviewRoom({
       const d = (await res.json().catch(() => ({}))) as {
         reply?: string
         fallback?: boolean
+        ai_status?: string
         references_cv?: boolean
         error?: string
       }
       const reply = d.reply || d.error || 'Could not reach the interviewer. Please retry.'
-      if (d.fallback) setFallbackUsed(true)
+      if (d.fallback) setFallbackStatus(d.ai_status || 'Upstream unavailable')
+      else setFallbackStatus('')
+
       if (action === 'end_call') {
         stopCamera()
+        setDrawerOpen(false)
         setScorecard(reply)
         setStep('scorecard')
         speakText(reply)
@@ -453,9 +536,11 @@ export function InterviewRoom({
   }
 
   const startCall = () => {
-    setFallbackUsed(false)
+    setFallbackStatus('')
     setScorecard('')
     setTurns([])
+    setDrawerOpen(false)
+    setShowMicHelp(false)
     setStep('call')
     void startCamera()
     void sendTurn('Start the interview with Question 1.')
@@ -485,10 +570,15 @@ export function InterviewRoom({
     : isSpeaking
     ? 'Ananya is speaking…'
     : isListening
-    ? 'Listening…'
+    ? 'Listening to you…'
     : micBlocked
-    ? 'Mic blocked — tap to allow or type'
+    ? 'Mic blocked — Fix'
     : 'Ready on call'
+
+  const liveCaption =
+    isListening && (interimText || answerInput)
+      ? `You: ${interimText || answerInput}`
+      : lastAiText || (busy ? 'Ananya is reviewing your CV and preparing Question 1…' : 'Interview connected.')
 
   if (step === 'setup') {
     return (
@@ -537,22 +627,14 @@ export function InterviewRoom({
             if (e.key === 'Enter' || e.key === ' ') fileRef.current?.click()
           }}
         >
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".pdf,.txt,.md"
-            style={{ display: 'none' }}
-            onChange={e => void handleCvUpload(e.target.files?.[0] ?? null)}
-          />
+          <input ref={fileRef} type="file" accept=".pdf,.txt,.md" style={{ display: 'none' }} onChange={e => void handleCvUpload(e.target.files?.[0] ?? null)} />
           <div style={{ width: 44, height: 44, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--ch-grad)', color: '#fff' }}>
             <Upload size={20} />
           </div>
           <div style={{ fontWeight: 700, fontSize: 14 }}>
             {extractingPdf ? 'Reading PDF on your device…' : cvFileName ? `Uploaded: ${cvFileName}` : 'Click to upload CV (.pdf, .txt, or .md)'}
           </div>
-          <div style={{ fontSize: 12.5, color: 'var(--ch-soft)' }}>
-            100% browser-side extraction via lazy-loaded PDF.js · Zero server upload
-          </div>
+          <div style={{ fontSize: 12.5, color: 'var(--ch-soft)' }}>100% browser-side extraction via lazy-loaded PDF.js · Zero server upload</div>
         </div>
 
         {cvNote && (
@@ -586,12 +668,7 @@ export function InterviewRoom({
           <button type="button" className="ch-btn ch-btn-soft ch-btn-sm" onClick={clearCv}>
             <Trash2 size={13} /> Clear Saved CV
           </button>
-          <button
-            type="button"
-            className="ch-btn ch-btn-primary"
-            disabled={extractingPdf || cvText.trim().length < 25}
-            onClick={startCall}
-          >
+          <button type="button" className="ch-btn ch-btn-primary" disabled={extractingPdf || cvText.trim().length < 25} onClick={startCall}>
             <Video size={15} /> Enter Video-Call Interview
           </button>
         </div>
@@ -629,220 +706,257 @@ export function InterviewRoom({
     )
   }
 
+  /* ============================================================
+     TRUE FULL-SCREEN GOOGLE MEET / ZOOM VIDEO-CALL STAGE
+     ============================================================ */
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: 16, alignItems: 'stretch' }}>
-        {/* Left: Animated 3D-feel Female HR Avatar Video Stage */}
-        <div className="ch-card" style={{ display: 'grid', gap: 12, padding: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-              <span className="ch-badge ch-badge-grad">{role} · {difficulty}</span>
-              <span className="ch-badge" style={{ background: micBlocked ? '#fff1f2' : '#f4f4f5', color: micBlocked ? '#be123c' : '#3f3f46' }}>
-                {statePillText}
-              </span>
-            </div>
-            {fallbackUsed && (
-              <span style={{ fontSize: 11, fontWeight: 600, color: '#b45309', background: '#fef3c7', padding: '3px 9px', borderRadius: 999 }}>
-                Smart HR Fallback
-              </span>
-            )}
-          </div>
-
-          {/* Voice Picker */}
-          {voices.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ch-soft)', whiteSpace: 'nowrap' }}>Voice:</span>
-              <select
-                className="ch-select"
-                style={{ padding: '5px 9px', fontSize: 12 }}
-                value={selectedVoiceUri}
-                onChange={e => setSelectedVoiceUri(e.target.value)}
-              >
-                {voices.map(v => (
-                  <option key={v.voiceURI} value={v.voiceURI}>
-                    {v.name} ({v.lang})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div style={{ position: 'relative' }}>
-            <HrAvatar3D mode={avatarMode} />
-            {/* Picture-in-Picture "You" Tile (Real Mirrored Webcam or Initials Fallback) */}
-            <div
+    <div className="ch-call-overlay" role="dialog" aria-modal="true" aria-label="SALTICOR Video Interview Room">
+      {/* Top Thin Call Bar */}
+      <div className="ch-call-top">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 800, fontSize: 14, letterSpacing: -0.2 }}>SALTICOR Interview Room</span>
+          <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.68)' }}>
+            {role} · {difficulty}
+          </span>
+          <span className="ch-mono" style={{ fontSize: 11.5, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.1)', color: '#fda4af' }}>
+            {formatTimer(callSeconds)}
+          </span>
+          {fallbackStatus && (
+            <button
+              type="button"
+              title={`Smart HR Fallback reason: ${fallbackStatus}`}
+              onClick={() => setShowMicHelp(false)}
               style={{
-                position: 'absolute',
-                right: 12,
-                bottom: 12,
-                width: 96,
-                padding: '7px 6px',
-                borderRadius: 14,
-                background: 'rgba(24,24,27,0.9)',
-                color: '#fff',
-                border: `2px solid ${isListening ? '#10b981' : 'rgba(255,255,255,0.28)'}`,
-                display: 'grid',
-                justifyItems: 'center',
-                gap: 4,
-                boxShadow: '0 10px 24px rgba(0,0,0,0.28)',
+                fontSize: 11,
+                fontWeight: 700,
+                padding: '2px 9px',
+                borderRadius: 999,
+                background: 'rgba(245,158,11,0.18)',
+                border: '1px solid rgba(251,191,36,0.45)',
+                color: '#fde68a',
+                cursor: 'help',
               }}
             >
-              {camOn ? (
-                <video ref={videoRef} muted playsInline autoPlay className="ch-pip-video" />
-              ) : learnerPhoto ? (
-                <img src={learnerPhoto} alt={learnerName} style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover' }} />
-              ) : (
-                <div style={{ width: 44, height: 44, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'var(--ch-grad)', fontWeight: 800, fontSize: 14 }}>
-                  {initialsOf(learnerName)}
-                </div>
-              )}
-              <span style={{ fontSize: 10.5, fontWeight: 700 }}>{camError ? 'You (no cam)' : 'You'}</span>
-              <span className="ch-eq-bars" style={{ height: 10 }} aria-hidden="true">
-                <span className={`ch-eq-bar${isListening ? ' on' : ''}`} style={{ height: 4 }} />
-                <span className={`ch-eq-bar${isListening ? ' on' : ''}`} style={{ height: 4 }} />
-                <span className={`ch-eq-bar${isListening ? ' on' : ''}`} style={{ height: 4 }} />
-              </span>
-            </div>
-          </div>
-
-          {/* Live Interim Subtitle Box */}
-          {(isListening || interimText) && (
-            <div className="ch-live-subtitle">
-              <strong style={{ color: '#10b981', marginRight: 6 }}>Live Mic:</strong>
-              {interimText || answerInput || 'Speak clearly…'}
-            </div>
+              Smart HR Fallback · {fallbackStatus}
+            </button>
           )}
+        </div>
 
-          {/* Bottom Call Toolbar */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
-            <button
-              type="button"
-              className={`ch-btn ch-btn-sm ${isListening ? 'ch-btn-primary' : 'ch-btn-soft'}`}
-              disabled={!micSupported}
-              onClick={toggleMic}
-              title={micSupported ? 'Toggle Microphone' : 'Voice input unsupported in this browser — type below'}
-            >
-              {isListening ? <Mic size={14} /> : <MicOff size={14} />}
-              {isListening ? 'Mic On' : 'Mic Off'}
-            </button>
-            <button
-              type="button"
-              className={`ch-btn ch-btn-sm ${camOn ? 'ch-btn-primary' : 'ch-btn-soft'}`}
-              onClick={() => (camOn ? stopCamera() : void startCamera())}
-            >
-              {camOn ? <Camera size={14} /> : <CameraOff size={14} />}
-              {camOn ? 'Camera On' : 'Camera Off'}
-            </button>
-            <button
-              type="button"
-              className="ch-btn ch-btn-soft ch-btn-sm"
-              onClick={() => {
-                setSpeakerMuted(v => {
-                  const next = !v
-                  if (next) window.speechSynthesis?.cancel()
-                  return next
-                })
+        {/* Center Status Pill (clickable if Mic blocked) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (micBlocked) setShowMicHelp(v => !v)
+          }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '5px 13px',
+            borderRadius: 999,
+            border: `1px solid ${micBlocked ? '#fb7185' : isListening ? '#10b981' : 'rgba(255,255,255,0.18)'}`,
+            background: micBlocked ? 'rgba(225,29,72,0.28)' : isListening ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.08)',
+            color: '#fff',
+            fontSize: 12,
+            fontWeight: 700,
+            cursor: micBlocked ? 'pointer' : 'default',
+          }}
+        >
+          {micBlocked && <AlertCircle size={13} />}
+          {statePillText}
+        </button>
+
+        {/* Right Controls */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {voices.length > 0 && (
+            <select
+              aria-label="Select HR Voice"
+              value={selectedVoiceUri}
+              onChange={e => setSelectedVoiceUri(e.target.value)}
+              style={{
+                maxWidth: 170,
+                padding: '5px 9px',
+                borderRadius: 999,
+                background: 'rgba(255,255,255,0.1)',
+                color: '#fff',
+                border: '1px solid rgba(255,255,255,0.2)',
+                fontSize: 11.5,
               }}
             >
-              {speakerMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-              {speakerMuted ? 'Muted' : 'Speaker On'}
+              {voices.map(v => (
+                <option key={v.voiceURI} value={v.voiceURI} style={{ color: '#18181b' }}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <span className="ch-badge ch-badge-lock" style={{ fontSize: 10.5 }}>
+            <Lock size={10} /> Device-only CV
+          </span>
+        </div>
+      </div>
+
+      {/* Mic Blocked Troubleshooting Popover */}
+      {showMicHelp && (
+        <div className="ch-mic-pop" role="alertdialog" aria-label="Microphone Permission Help">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong style={{ fontSize: 14, color: '#be123c', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <AlertCircle size={16} /> Microphone Permission Needed
+            </strong>
+            <button type="button" onClick={() => setShowMicHelp(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+              <X size={16} />
             </button>
-            <button
-              type="button"
-              className="ch-btn ch-btn-soft ch-btn-sm"
-              disabled={!lastAiText}
-              onClick={() => speakText(lastAiText)}
-            >
-              <RotateCcw size={14} /> Repeat
+          </div>
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: '#3f3f46' }}>
+            Chrome/Browser blocked your mic. Click the <strong>Tune / Lock icon</strong> in the address bar →{' '}
+            <strong>Site settings</strong> → <strong>Microphone: Allow</strong> → <strong>Retry Mic</strong>.
+          </p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="ch-btn ch-btn-primary ch-btn-sm" onClick={() => void enableMicWithPermission()}>
+              <Mic size={13} /> Retry Mic
             </button>
-            <button
-              type="button"
-              className="ch-btn ch-btn-sm"
-              style={{ background: '#e11d48', color: '#fff' }}
-              disabled={busy}
-              onClick={() => void sendTurn('Please end the interview and provide my scorecard.', 'end_call')}
-            >
-              <PhoneOff size={14} /> End Call
+            <button type="button" className="ch-btn ch-btn-soft ch-btn-sm" onClick={() => setShowMicHelp(false)}>
+              Type Instead
             </button>
           </div>
         </div>
+      )}
 
-        {/* Right: Live Transcript & Answer Input */}
-        <div className="ch-card" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }}>
-              <FileText size={14} color="#e11d48" /> Live Interview Transcript
+      {/* Main Full-Width Video Stage */}
+      <div className="ch-call-stage">
+        <div className="ch-call-hr-frame">
+          <HrAvatar3D mode={avatarMode} />
+          {/* Live Caption Bar directly along bottom edge of HR video frame */}
+          <div className="ch-call-caption">{liveCaption}</div>
+        </div>
+
+        {/* Floating Self-View Camera PiP (220×145px) */}
+        <div className={`ch-call-pip${isListening ? ' is-speaking' : ''}`}>
+          {camOn ? (
+            <video ref={videoRef} muted playsInline autoPlay className="ch-call-pip-video" />
+          ) : learnerPhoto ? (
+            <img src={learnerPhoto} alt={learnerName} style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover' }} />
+          ) : (
+            <div style={{ width: 64, height: 64, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'var(--ch-grad)', fontWeight: 800, fontSize: 22 }}>
+              {initialsOf(learnerName)}
+            </div>
+          )}
+          <div className="ch-call-pip-meta">
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {camError ? `${learnerName.split(' ')[0]} (cam off)` : learnerName.split(' ')[0] || 'You'}
             </span>
-            <span className="ch-badge ch-badge-lock" style={{ fontSize: 10 }}>
-              <Lock size={10} /> Device-only CV
+            <span className="ch-mic-meter" aria-label="Live microphone amplitude">
+              {micLevels.map((h, idx) => (
+                <span key={idx} className="ch-mic-bar" style={{ height: isListening ? h : 3, background: isListening ? '#10b981' : '#71717a' }} />
+              ))}
             </span>
           </div>
+        </div>
 
-          <div
-            style={{
-              flex: 1,
-              minHeight: 260,
-              maxHeight: 390,
-              overflowY: 'auto',
-              display: 'grid',
-              gap: 10,
-              alignContent: 'start',
-              padding: 12,
-              borderRadius: 12,
-              background: '#fff7f4',
-              border: '1px solid var(--ch-border)',
-            }}
-          >
-            {turns.length === 0 && busy && (
-              <div style={{ fontSize: 13, color: 'var(--ch-muted)' }}>Ananya is checking your CV and preparing Question 1…</div>
-            )}
-            {turns.map((t, i) => (
-              <div
-                key={i}
-                style={{
-                  justifySelf: t.role === 'user' ? 'end' : 'start',
-                  maxWidth: '90%',
-                  padding: '10px 13px',
-                  borderRadius: 12,
-                  background: t.role === 'user' ? 'linear-gradient(135deg, #ff6b2b, #ec4899)' : '#ffffff',
-                  color: t.role === 'user' ? '#ffffff' : '#18181b',
-                  border: t.role === 'user' ? 'none' : '1px solid rgba(236,72,153,0.18)',
-                  fontSize: 13.5,
-                  lineHeight: 1.55,
-                  whiteSpace: 'pre-wrap',
-                  boxShadow: '0 4px 12px -6px rgba(24,24,27,0.12)',
-                }}
-              >
-                <div style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.78, marginBottom: 3 }}>
-                  {t.role === 'user' ? 'You' : 'Ananya Rao · HR'}
+        {/* Collapsible Right-Side Transcript Drawer */}
+        {drawerOpen && (
+          <aside className="ch-call-drawer" aria-label="Live Interview Transcript">
+            <div style={{ padding: '12px 14px', borderBottom: '1px solid rgba(236,72,153,0.18)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 800 }}>
+                <FileText size={14} color="#e11d48" /> Transcript ({turns.length})
+              </span>
+              <button type="button" onClick={() => setDrawerOpen(false)} style={{ border: 'none', background: '#f4f4f5', borderRadius: 8, width: 28, height: 28, display: 'grid', placeItems: 'center', cursor: 'pointer' }}>
+                <X size={14} />
+              </button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'grid', gap: 10, alignContent: 'start' }}>
+              {turns.map((t, i) => (
+                <div
+                  key={i}
+                  style={{
+                    justifySelf: t.role === 'user' ? 'end' : 'start',
+                    maxWidth: '92%',
+                    padding: '9px 12px',
+                    borderRadius: 12,
+                    background: t.role === 'user' ? 'linear-gradient(135deg, #ff6b2b, #ec4899)' : '#fff1f2',
+                    color: t.role === 'user' ? '#ffffff' : '#18181b',
+                    fontSize: 13,
+                    lineHeight: 1.5,
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  <div style={{ fontSize: 10, fontWeight: 700, opacity: 0.78, marginBottom: 2 }}>
+                    {t.role === 'user' ? 'You' : 'Ananya Rao · HR'}
+                  </div>
+                  {t.content}
                 </div>
-                {t.content}
-              </div>
-            ))}
-            {busy && turns.length > 0 && (
-              <div style={{ fontSize: 12.5, color: 'var(--ch-pink)', fontWeight: 600 }}>Ananya is thinking…</div>
-            )}
-            <div ref={chatEndRef} />
-          </div>
+              ))}
+              {busy && <div style={{ fontSize: 12, color: '#ec4899', fontWeight: 600 }}>Ananya is thinking…</div>}
+              <div ref={chatEndRef} />
+            </div>
+          </aside>
+        )}
+      </div>
 
-          <form
-            onSubmit={e => {
-              e.preventDefault()
-              const combined = `${answerInput} ${interimText}`.trim()
-              if (combined) void sendTurn(combined)
-            }}
-            style={{ display: 'flex', gap: 8 }}
+      {/* Bottom Floating Call Dock + Single-Line Composer */}
+      <div className="ch-call-bottom">
+        <form
+          className="ch-call-composer"
+          onSubmit={e => {
+            e.preventDefault()
+            const combined = `${answerInput} ${interimText}`.trim()
+            if (combined) void sendTurn(combined)
+          }}
+        >
+          <input
+            value={answerInput}
+            onChange={e => setAnswerInput(e.target.value)}
+            placeholder={micSupported ? 'Speak with Mic On or type your answer…' : 'Type your interview answer…'}
+          />
+          <button
+            type="submit"
+            className="ch-btn ch-btn-primary"
+            style={{ height: 40, borderRadius: 999, whiteSpace: 'nowrap', flexShrink: 0 }}
+            disabled={busy || !`${answerInput}${interimText}`.trim()}
           >
-            <input
-              className="ch-input"
-              value={answerInput}
-              onChange={e => setAnswerInput(e.target.value)}
-              placeholder={micSupported ? 'Speak with Mic On or edit/type your answer…' : 'Type your interview answer…'}
-            />
-            <button type="submit" className="ch-btn ch-btn-primary" disabled={busy || !`${answerInput}${interimText}`.trim()}>
-              <Send size={14} /> Send Answer
-            </button>
-          </form>
+            <Send size={14} /> Send
+          </button>
+        </form>
+
+        <div className="ch-call-dock">
+          <button type="button" className={`ch-dock-btn${isListening ? ' is-on' : ''}`} onClick={() => void enableMicWithPermission()} title="Toggle Microphone">
+            {isListening ? <Mic size={15} /> : <MicOff size={15} />}
+            {isListening ? 'Mic On' : 'Mic'}
+          </button>
+          <button type="button" className={`ch-dock-btn${camOn ? ' is-on' : ''}`} onClick={() => (camOn ? stopCamera() : void startCamera())} title="Toggle Camera">
+            {camOn ? <Camera size={15} /> : <CameraOff size={15} />}
+            {camOn ? 'Camera On' : 'Camera'}
+          </button>
+          <button
+            type="button"
+            className="ch-dock-btn"
+            onClick={() => {
+              setSpeakerMuted(v => {
+                const next = !v
+                if (next) window.speechSynthesis?.cancel()
+                return next
+              })
+            }}
+            title="Toggle Speaker"
+          >
+            {speakerMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+            {speakerMuted ? 'Muted' : 'Speaker'}
+          </button>
+          <button type="button" className="ch-dock-btn" disabled={!lastAiText} onClick={() => speakText(lastAiText)} title="Repeat last question">
+            <RotateCcw size={15} /> Repeat
+          </button>
+          <button type="button" className={`ch-dock-btn${drawerOpen ? ' is-on' : ''}`} onClick={() => setDrawerOpen(v => !v)} title="Toggle Transcript Drawer">
+            <MessageSquare size={15} /> Transcript
+          </button>
+          <button
+            type="button"
+            className="ch-dock-btn is-end"
+            disabled={busy}
+            onClick={() => void sendTurn('Please end the interview and provide my scorecard.', 'end_call')}
+            title="End Call and view Scorecard"
+          >
+            <PhoneOff size={15} /> End Call
+          </button>
         </div>
       </div>
     </div>

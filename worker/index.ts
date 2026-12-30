@@ -2933,6 +2933,7 @@ Instructions:
             ok: true,
             fallback: true,
             model: 'smart-fallback',
+            ai_status: 'Key missing',
             references_cv: fb.referencesCv,
             reply: fb.reply,
           },
@@ -3007,12 +3008,24 @@ Instructions:
         }
       }
       const fb = buildSmartHrFallback(role, diff, cvText, turnIndex, isEndCall)
+      const safeStatus =
+        lastReason === 'http_429'
+          ? 'Rate limited'
+          : lastReason === 'http_404'
+          ? 'Model unavailable'
+          : lastReason === 'http_401' || lastReason === 'http_403'
+          ? 'Key rejected'
+          : lastReason === 'http_503'
+          ? 'Model overloaded'
+          : lastReason
+          ? `Upstream error (${lastReason})`
+          : 'Upstream unavailable'
       return json(
         {
           ok: true,
           fallback: true,
           model: 'smart-fallback',
-          upstream_reason: lastReason || (lastStatus ? `http_${lastStatus}` : 'unavailable'),
+          ai_status: safeStatus,
           references_cv: fb.referencesCv,
           reply: fb.reply,
         },
