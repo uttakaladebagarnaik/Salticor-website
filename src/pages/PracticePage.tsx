@@ -1,18 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import {
-  ArrowRight,
   Bookmark,
+  Check,
   CheckCircle2,
-  Code2,
-  Flame,
+  Circle,
+  Copy,
   Lightbulb,
   RotateCcw,
   Search,
   Send,
   Sparkles,
-  Terminal,
-  Trophy,
   X,
   XCircle,
 } from 'lucide-react'
@@ -26,11 +23,11 @@ import {
 } from '../data/practiceBank'
 import { getApiBase } from '../lib/api'
 import { DsaShardBank, type DsaShardItem } from '../components/DsaShardBank'
-import { Practice3DShell, Tilt3DCard } from '../components/Practice3DShell'
+import { Practice3DShell } from '../components/Practice3DShell'
 import { AiTutorSolution } from '../components/AiTutorSolution'
 import { syncLocalXpToLeaderboard, type SyncStatus } from '../lib/xpSync'
 
-type PracticeMode = 'dsa' | 'mcq'
+type MainTab = 'scratchpad' | 'dsa-bank' | 'topic'
 type StatusFilter = 'All' | 'Solved' | 'Unsolved' | 'Saved'
 
 type PackQuestion = ConceptQuestion & { subtopic?: string }
@@ -51,8 +48,6 @@ type PackManifest = {
   topics: ManifestTopic[]
 }
 
-const PACK_PAGE_SIZE = 20
-
 type PracticeProgress = {
   solvedDsa: string[]
   solvedMcq: string[]
@@ -71,9 +66,8 @@ type DoubtMessage = {
 }
 
 const STORAGE_KEY = 'salticor_practice_progress'
-const DIFF_LIST: PracticeDifficulty[] = ['Beginner', 'Intermediate', 'Advanced']
+const PACK_PAGE_SIZE = 20
 const LANG_LIST: CodeLang[] = ['Python', 'C', 'JavaScript']
-
 const QUICK_PROMPTS = [
   'Give me a hint',
   'Explain time complexity',
@@ -111,24 +105,20 @@ function loadProgress(): PracticeProgress {
   }
 }
 
-function diffColor(diff: PracticeDifficulty): { text: string; bg: string; border: string } {
-  if (diff === 'Beginner') {
-    return { text: '#4ade80', bg: 'rgba(34,197,94,0.12)', border: 'rgba(34,197,94,0.34)' }
-  }
-  if (diff === 'Intermediate') {
-    return { text: '#fbbf24', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.34)' }
-  }
-  return { text: '#f87171', bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.36)' }
+function diffClass(diff: PracticeDifficulty) {
+  if (diff === 'Beginner') return 'easy'
+  if (diff === 'Intermediate') return 'medium'
+  return 'hard'
 }
 
 function buildCuratedFallback(
-  mode: PracticeMode,
+  tab: MainTab,
   dsa: DsaProblem | null,
   mcq: ConceptQuestion | null,
   prompt: string,
 ): string {
   const lower = prompt.toLowerCase()
-  if (mode === 'dsa' && dsa) {
+  if (tab === 'scratchpad' && dsa) {
     if (lower.includes('complex')) {
       return `Time Complexity: ${dsa.timeComplexity}\nSpace Complexity: ${dsa.spaceComplexity}\n\nApproach: ${dsa.approach}`
     }
@@ -136,49 +126,50 @@ function buildCuratedFallback(
       return `Start simple:\n1. ${dsa.hints[0]}\n2. ${dsa.hints[1]}\n3. ${dsa.hints[2]}\n\nCore idea: ${dsa.approach}`
     }
     if (lower.includes('bug')) {
-      return `Common edge cases to check on "${dsa.title}":\n• Verify empty or single-element input against constraints (${dsa.constraints[0] ?? 'check bounds'}).\n• Trace your loop indices carefully.\n• Expected approach: ${dsa.approach}`
+      return `Common edge cases for "${dsa.title}":\n• Check empty or single-element input against constraints.\n• Trace loop bounds carefully.\n• Expected approach: ${dsa.approach}`
     }
-    return `Hint 1: ${dsa.hints[0]}\nHint 2: ${dsa.hints[1]}\nHint 3: ${dsa.hints[2]}\n\nComplexity target: Time ${dsa.timeComplexity} · Space ${dsa.spaceComplexity}`
+    return `Hint 1: ${dsa.hints[0]}\nHint 2: ${dsa.hints[1]}\nHint 3: ${dsa.hints[2]}\n\nTarget: Time ${dsa.timeComplexity} · Space ${dsa.spaceComplexity}`
   }
-  if (mode === 'mcq' && mcq) {
-    return `Concept guide for ${mcq.topic} (${mcq.difficulty}):\n${mcq.explanation}`
+  if (mcq) {
+    return `Concept guide (${mcq.topic} · ${mcq.difficulty}):\n${mcq.explanation}`
   }
-  return 'Select any problem or question to view a curated mentor hint.'
+  return 'Select any problem or question to view a mentor hint.'
 }
 
 export function PracticePage() {
   const [progress, setProgress] = useState<PracticeProgress>(loadProgress)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
-  const [mode, setMode] = useState<PracticeMode>('dsa')
+  const [tab, setTab] = useState<MainTab>('scratchpad')
+  const [mobilePane, setMobilePane] = useState<'list' | 'workspace'>('workspace')
 
-  // Filters
+  // Shared Filters for Scratchpad & Topic Practice
   const [diffFilter, setDiffFilter] = useState<'All' | PracticeDifficulty>('All')
-  const [topicFilter, setTopicFilter] = useState<string>('All')
+  const [topicFilter, setTopicFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
   const [search, setSearch] = useState('')
 
-  // DSA Arena state
-  const [dsaSubMode, setDsaSubMode] = useState<'scratchpad' | 'bank'>('scratchpad')
-  const [shardDoubtOverride, setShardDoubtOverride] = useState<DsaShardItem | null>(null)
-  const [selectedDsaId, setSelectedDsaId] = useState<string>(DSA_PROBLEMS[0]?.id ?? '')
+  // Scratchpad State
+  const [selectedDsaId, setSelectedDsaId] = useState(DSA_PROBLEMS[0]?.id ?? '')
   const [lang, setLang] = useState<CodeLang>('Python')
   const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>({})
+  const [copiedCode, setCopiedCode] = useState(false)
   const [revealedHints, setRevealedHints] = useState<Record<string, number>>({})
   const [showApproach, setShowApproach] = useState<Record<string, boolean>>({})
 
-  // MCQ Drill state (lazy-loaded topic packs)
+  // Topic Practice Pack State
   const [manifest, setManifest] = useState<PackManifest | null>(null)
   const [manifestErr, setManifestErr] = useState<string | null>(null)
-  const [selectedPackSlug, setSelectedPackSlug] = useState<string>('python')
+  const [selectedPackSlug, setSelectedPackSlug] = useState('python')
   const [packItems, setPackItems] = useState<PackQuestion[]>([])
   const [packLoading, setPackLoading] = useState(false)
   const [packErr, setPackErr] = useState<string | null>(null)
   const [packPage, setPackPage] = useState(1)
   const packCacheRef = useRef<Record<string, PackQuestion[]>>({})
-  const [selectedMcqId, setSelectedMcqId] = useState<string>(CONCEPT_QUESTIONS[0]?.id ?? '')
+  const [selectedMcqId, setSelectedMcqId] = useState(CONCEPT_QUESTIONS[0]?.id ?? '')
   const [mcqChoice, setMcqChoice] = useState<Record<string, number>>({})
 
-  // AI Doubt Solver Drawer
+  // AI Tutor Drawer
+  const [shardDoubtOverride, setShardDoubtOverride] = useState<DsaShardItem | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [doubtInput, setDoubtInput] = useState('')
   const [doubtBusy, setDoubtBusy] = useState(false)
@@ -206,9 +197,9 @@ export function PracticePage() {
     return () => clearTimeout(timer)
   }, [progress.xp, progress.solvedDsa.length, progress.solvedMcq.length])
 
-  // Fetch topic pack manifest once when Topic Practice is opened
+  // Lazy-load Topic Practice manifest
   useEffect(() => {
-    if (mode !== 'mcq' || manifest || manifestErr) return
+    if (tab !== 'topic' || manifest || manifestErr) return
     let cancelled = false
     fetch('/practice-packs/manifest.json')
       .then(res => {
@@ -223,16 +214,16 @@ export function PracticePage() {
         }
       })
       .catch(() => {
-        if (!cancelled) setManifestErr('Could not load topic catalog. Showing built-in starter set.')
+        if (!cancelled) setManifestErr('Could not load topic catalog. Showing starter questions.')
       })
     return () => {
       cancelled = true
     }
-  }, [mode, manifest, manifestErr, selectedPackSlug])
+  }, [tab, manifest, manifestErr, selectedPackSlug])
 
-  // Lazy-fetch selected topic JSON pack with in-memory caching
+  // Lazy-load selected topic pack
   useEffect(() => {
-    if (mode !== 'mcq' || !selectedPackSlug) return
+    if (tab !== 'topic' || !selectedPackSlug) return
     const cached = packCacheRef.current[selectedPackSlug]
     if (cached) {
       setPackItems(cached)
@@ -269,17 +260,11 @@ export function PracticePage() {
     return () => {
       cancelled = true
     }
-  }, [mode, selectedPackSlug])
+  }, [tab, selectedPackSlug])
 
-  const dsaTopics = useMemo(
-    () => ['All', ...Array.from(new Set(DSA_PROBLEMS.map(p => p.topic))).sort()],
-    [],
-  )
-  const activeMcqBank: PackQuestion[] = packItems.length > 0 ? packItems : CONCEPT_QUESTIONS
-  const mcqTopics = useMemo(
-    () => ['All', ...Array.from(new Set(activeMcqBank.map(q => q.subtopic || q.topic))).sort()],
-    [activeMcqBank],
-  )
+  const dsaTopics = useMemo(() => ['All', ...Array.from(new Set(DSA_PROBLEMS.map(p => p.topic))).sort()], [])
+  const currentMcqBank: PackQuestion[] = packItems.length > 0 ? packItems : CONCEPT_QUESTIONS
+  const mcqTopics = useMemo(() => ['All', ...Array.from(new Set(currentMcqBank.map(q => q.subtopic || q.topic))).sort()], [currentMcqBank])
 
   const filteredDsa = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -298,7 +283,7 @@ export function PracticePage() {
 
   const filteredMcq = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return activeMcqBank.filter(item => {
+    return currentMcqBank.filter(item => {
       if (diffFilter !== 'All' && item.difficulty !== diffFilter) return false
       const sub = item.subtopic || item.topic
       if (topicFilter !== 'All' && sub !== topicFilter) return false
@@ -310,14 +295,13 @@ export function PracticePage() {
       if (q && !`${item.question} ${sub} ${item.topic} ${item.difficulty}`.toLowerCase().includes(q)) return false
       return true
     })
-  }, [activeMcqBank, diffFilter, topicFilter, statusFilter, search, progress.solvedMcq, progress.bookmarks])
+  }, [currentMcqBank, diffFilter, topicFilter, statusFilter, search, progress.solvedMcq, progress.bookmarks])
 
-  const totalPackPages = Math.max(1, Math.ceil(filteredMcq.length / PACK_PAGE_SIZE))
-  const safePackPage = Math.min(packPage, totalPackPages)
-  const pagedMcq = useMemo(() => {
-    const start = (safePackPage - 1) * PACK_PAGE_SIZE
-    return filteredMcq.slice(start, start + PACK_PAGE_SIZE)
-  }, [filteredMcq, safePackPage])
+  useEffect(() => {
+    if (filteredDsa.length > 0 && !filteredDsa.some(p => p.id === selectedDsaId)) {
+      setSelectedDsaId(filteredDsa[0].id)
+    }
+  }, [filteredDsa, selectedDsaId])
 
   useEffect(() => {
     setPackPage(1)
@@ -326,33 +310,21 @@ export function PracticePage() {
     }
   }, [diffFilter, topicFilter, statusFilter, search, selectedPackSlug, filteredMcq, selectedMcqId])
 
-  const selectedDsa = useMemo(
-    () => DSA_PROBLEMS.find(p => p.id === selectedDsaId) ?? filteredDsa[0] ?? DSA_PROBLEMS[0],
-    [selectedDsaId, filteredDsa],
-  )
-  const selectedMcq = useMemo(
-    () => activeMcqBank.find(q => q.id === selectedMcqId) ?? pagedMcq[0] ?? activeMcqBank[0],
-    [selectedMcqId, pagedMcq, activeMcqBank],
-  )
+  const totalPackPages = Math.max(1, Math.ceil(filteredMcq.length / PACK_PAGE_SIZE))
+  const safePackPage = Math.min(packPage, totalPackPages)
+  const pagedMcq = useMemo(() => {
+    const start = (safePackPage - 1) * PACK_PAGE_SIZE
+    return filteredMcq.slice(start, start + PACK_PAGE_SIZE)
+  }, [filteredMcq, safePackPage])
 
-  const totalItems = DSA_PROBLEMS.length + (manifest?.grandTotal ?? CONCEPT_QUESTIONS.length)
+  const selectedDsa = useMemo(() => filteredDsa.find(p => p.id === selectedDsaId) ?? filteredDsa[0] ?? DSA_PROBLEMS[0], [filteredDsa, selectedDsaId])
+  const selectedMcq = useMemo(() => currentMcqBank.find(q => q.id === selectedMcqId) ?? pagedMcq[0] ?? currentMcqBank[0], [currentMcqBank, selectedMcqId, pagedMcq])
+
   const totalSolved = progress.solvedDsa.length + progress.solvedMcq.length
+  const totalCurated = DSA_PROBLEMS.length + CONCEPT_QUESTIONS.length
+  const pctDone = Math.min(100, Math.round((totalSolved / Math.max(1, totalCurated)) * 100))
 
-  const diffStats = useMemo(
-    () =>
-      DIFF_LIST.map(diff => {
-        const dsaAll = DSA_PROBLEMS.filter(p => p.difficulty === diff)
-        const mcqTotal = manifest
-          ? manifest.topics.reduce((acc, t) => acc + t.counts[diff], 0)
-          : CONCEPT_QUESTIONS.filter(q => q.difficulty === diff).length
-        const dsaDone = dsaAll.filter(p => progress.solvedDsa.includes(p.id)).length
-        const mcqDone = progress.solvedMcq.filter(id => id.includes(`-${diff[0].toLowerCase()}-`) || CONCEPT_QUESTIONS.some(q => q.id === id && q.difficulty === diff)).length
-        return { diff, done: dsaDone + mcqDone, total: dsaAll.length + mcqTotal }
-      }),
-    [progress.solvedDsa, progress.solvedMcq, manifest],
-  )
-
-  const bumpStreak = (prev: PracticeProgress): { streak: number; lastSolvedDay: string } => {
+  const bumpStreak = (prev: PracticeProgress) => {
     const today = todayKey()
     if (prev.lastSolvedDay === today) return { streak: Math.max(1, prev.streak), lastSolvedDay: today }
     if (prev.lastSolvedDay === yesterdayKey()) return { streak: prev.streak + 1, lastSolvedDay: today }
@@ -369,20 +341,10 @@ export function PracticePage() {
   const toggleDsaSolved = (problem: DsaProblem) => {
     setProgress(prev => {
       if (prev.solvedDsa.includes(problem.id)) {
-        return {
-          ...prev,
-          solvedDsa: prev.solvedDsa.filter(id => id !== problem.id),
-          xp: Math.max(0, prev.xp - problem.xp),
-        }
+        return { ...prev, solvedDsa: prev.solvedDsa.filter(id => id !== problem.id), xp: Math.max(0, prev.xp - problem.xp) }
       }
       const s = bumpStreak(prev)
-      return {
-        ...prev,
-        solvedDsa: [...prev.solvedDsa, problem.id],
-        xp: prev.xp + problem.xp,
-        streak: s.streak,
-        lastSolvedDay: s.lastSolvedDay,
-      }
+      return { ...prev, solvedDsa: [...prev.solvedDsa, problem.id], xp: prev.xp + problem.xp, streak: s.streak, lastSolvedDay: s.lastSolvedDay }
     })
   }
 
@@ -400,17 +362,18 @@ export function PracticePage() {
       setProgress(prev => {
         if (prev.solvedMcq.includes(item.id) || prev.missedFirstTryIds.includes(item.id)) return prev
         const s = bumpStreak(prev)
-        return {
-          ...prev,
-          solvedMcq: [...prev.solvedMcq, item.id],
-          xp: prev.xp + item.xp,
-          streak: s.streak,
-          lastSolvedDay: s.lastSolvedDay,
-        }
+        return { ...prev, solvedMcq: [...prev.solvedMcq, item.id], xp: prev.xp + item.xp, streak: s.streak, lastSolvedDay: s.lastSolvedDay }
       })
     } else {
       markMissedFirstTry(item.id)
     }
+  }
+
+  const switchTab = (next: MainTab) => {
+    setTab(next)
+    setShardDoubtOverride(null)
+    setTopicFilter('All')
+    setSearch('')
   }
 
   const draftKey = `${selectedDsa.id}:${lang}`
@@ -418,49 +381,43 @@ export function PracticePage() {
   const currentHintsShown = revealedHints[selectedDsa.id] ?? 0
   const approachVisible = Boolean(showApproach[selectedDsa.id])
   const dsaSolved = progress.solvedDsa.includes(selectedDsa.id)
-  const dsaBookmarked = progress.bookmarks.includes(selectedDsa.id)
-
+  const dsaSaved = progress.bookmarks.includes(selectedDsa.id)
   const mcqPicked = mcqChoice[selectedMcq.id]
   const mcqSolved = progress.solvedMcq.includes(selectedMcq.id)
-  const mcqBookmarked = progress.bookmarks.includes(selectedMcq.id)
 
-  const switchMode = (next: PracticeMode) => {
-    setMode(next)
-    setTopicFilter('All')
-    setSearch('')
-  }
-
-  const resetFilters = () => {
-    setDiffFilter('All')
-    setTopicFilter('All')
-    setStatusFilter('All')
-    setSearch('')
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(currentCode)
+      setCopiedCode(true)
+      setTimeout(() => setCopiedCode(false), 1400)
+    } catch {
+      setCopiedCode(false)
+    }
   }
 
   const askDoubt = async (rawQuestion: string) => {
     const q = rawQuestion.trim()
     if (!q || doubtBusy) return
-    const userMsg: DoubtMessage = { id: `u-${Date.now()}`, role: 'user', text: q }
-    setDoubtMessages(prev => [...prev, userMsg])
+    setDoubtMessages(prev => [...prev, { id: `u-${Date.now()}`, role: 'user', text: q }])
     setDoubtInput('')
     setDoubtBusy(true)
 
     const contextTitle = shardDoubtOverride
       ? `${shardDoubtOverride.tag} · ${shardDoubtOverride.subtopic}`
-      : mode === 'dsa'
+      : tab === 'scratchpad'
       ? selectedDsa.title
       : `${selectedMcq.topic} Question`
     const contextDifficulty = shardDoubtOverride
       ? shardDoubtOverride.difficulty
-      : mode === 'dsa'
+      : tab === 'scratchpad'
       ? selectedDsa.difficulty
       : selectedMcq.difficulty
     const contextQuestion = shardDoubtOverride
       ? shardDoubtOverride.question
-      : mode === 'dsa'
+      : tab === 'scratchpad'
       ? selectedDsa.statement
       : selectedMcq.question
-    const contextCode = shardDoubtOverride ? '' : mode === 'dsa' ? currentCode : ''
+    const contextCode = shardDoubtOverride ? '' : tab === 'scratchpad' ? currentCode : ''
 
     try {
       const apiBase = getApiBase().replace(/\/+$/, '')
@@ -469,982 +426,462 @@ export function PracticePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           context_title: contextTitle,
-          context_type: mode,
+          context_type: tab === 'scratchpad' ? 'dsa' : 'mcq',
           difficulty: contextDifficulty,
           question: contextQuestion,
           user_code: contextCode,
           user_doubt: q,
         }),
       })
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean
-        answer?: string
-        fallback?: boolean
-        message?: string
-      }
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; answer?: string }
       if (res.ok && data.ok && data.answer) {
-        setDoubtMessages(prev => [
-          ...prev,
-          { id: `m-${Date.now()}`, role: 'mentor', text: data.answer ?? '', note: 'SALTICOR AI Mentor' },
-        ])
+        setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: data.answer ?? '', note: 'AI Tutor' }])
       } else {
-        setDoubtMessages(prev => [
-          ...prev,
-          {
-            id: `m-${Date.now()}`,
-            role: 'mentor',
-            text: buildCuratedFallback(mode, selectedDsa, selectedMcq, q),
-            note: 'Showing curated mentor hint',
-          },
-        ])
+        setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: buildCuratedFallback(tab, selectedDsa, selectedMcq, q), note: 'Mentor hint' }])
       }
     } catch {
-      setDoubtMessages(prev => [
-        ...prev,
-        {
-          id: `m-${Date.now()}`,
-          role: 'mentor',
-          text: buildCuratedFallback(mode, selectedDsa, selectedMcq, q),
-          note: 'Showing curated mentor hint',
-        },
-      ])
+      setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: buildCuratedFallback(tab, selectedDsa, selectedMcq, q), note: 'Mentor hint' }])
     } finally {
       setDoubtBusy(false)
     }
   }
 
-  const cardStyle = {
-    background: 'rgba(9,15,25,0.78)',
-    backdropFilter: 'blur(14px)',
-    WebkitBackdropFilter: 'blur(14px)',
-    border: '1px solid rgba(200,214,232,0.16)',
-    boxShadow: '0 12px 34px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.06)',
-  }
-
   return (
     <Practice3DShell
-      hudStats={[
-        { label: 'XP', value: progress.xp, accent: '#38bdf8' },
-        { label: 'SOLVED', value: totalSolved, accent: '#4ade80' },
-        { label: 'STREAK', value: `${progress.streak}d`, accent: '#fb923c' },
-      ]}
+      hudStats={[{ label: 'XP', value: progress.xp }]}
       syncStatus={syncStatus}
       onSyncXp={() => void triggerSync()}
     >
-      {/* 3D Arena Hero Strip */}
-      <Tilt3DCard
-        intensity={4}
-        style={{
-          ...cardStyle,
-          padding: '22px 22px',
-          background:
-            'linear-gradient(125deg, rgba(229,57,53,0.16), rgba(9,15,25,0.88) 46%, rgba(56,189,248,0.14))',
-          border: '1px solid rgba(56,189,248,0.32)',
-        }}
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16 }}>
-          <div style={{ display: 'grid', gap: 8 }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontFamily: 'monospace', fontSize: 11, color: '#7dd3fc', letterSpacing: 1.4 }}>
-              <Terminal size={13} color="#ff6b6b" /> 8,688+ Questions · 12 CTF Missions · AI Doubt Solver
-            </div>
-            <h1 style={{ margin: 0, fontSize: 'clamp(1.65rem, 4vw, 2.45rem)', letterSpacing: -0.6, lineHeight: 1.08 }}>
-              Cyber Command <span style={{ color: '#38bdf8' }}>Practice OS</span>
-            </h1>
-            <p style={{ margin: 0, color: '#a8bbd4', fontSize: 13.5, maxWidth: 660 }}>
-              Dedicated full-screen 3D workspace for DSA mastery, Topic Drills, and AI-assisted debugging. Zero clutter, instant local progress.
-            </p>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <button
-              type="button"
-              onClick={() => {
-                switchMode('dsa')
-                setDsaSubMode('scratchpad')
-              }}
-              style={{ padding: '8px 12px', fontFamily: 'monospace', fontSize: 11.5, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(200,214,232,0.22)', color: '#e2e8f0', cursor: 'pointer' }}
-            >
-              Coding Scratchpad (18)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                switchMode('dsa')
-                setDsaSubMode('bank')
-              }}
-              style={{ padding: '8px 12px', fontFamily: 'monospace', fontSize: 11.5, background: 'rgba(229,57,53,0.2)', border: '1px solid rgba(255,107,107,0.45)', color: '#fecaca', cursor: 'pointer' }}
-            >
-              AI-Era DSA (5,100)
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode('mcq')}
-              style={{ padding: '8px 12px', fontFamily: 'monospace', fontSize: 11.5, background: 'rgba(56,189,248,0.16)', border: '1px solid rgba(56,189,248,0.42)', color: '#e0f2fe', cursor: 'pointer' }}
-            >
-              Topic Practice (3,570)
-            </button>
-            <Link
-              to="/ctf"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '8px 12px', fontFamily: 'monospace', fontSize: 11.5, background: 'rgba(251,191,36,0.14)', border: '1px solid rgba(251,191,36,0.42)', color: '#fde68a', textDecoration: 'none' }}
-            >
-              CTF Arena (12)
-            </Link>
-          </div>
-        </div>
-      </Tilt3DCard>
-
-      <div style={{ display: 'grid', gap: 18 }}>
-        {/* Quick Actions Bar */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 10 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 7,
-                padding: '10px 16px',
-                background: 'linear-gradient(135deg, rgba(56,189,248,0.2), rgba(59,130,246,0.14))',
-                border: '1px solid rgba(56,189,248,0.45)',
-                color: '#e0f2fe',
-                fontFamily: 'monospace',
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <Sparkles size={14} /> AI DOUBT SOLVER
-            </button>
-            <Link
-              to="/leaderboard"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 7,
-                padding: '10px 16px',
-                background: 'rgba(255,255,255,0.04)',
-                border: '1px solid rgba(200,214,232,0.22)',
-                color: '#dce8f6',
-                fontFamily: 'monospace',
-                fontSize: 12,
-                textDecoration: 'none',
-              }}
-            >
-              <Trophy size={14} /> LEADERBOARD <ArrowRight size={13} />
-            </Link>
-          </div>
+      {/* A. Single Compact Control Bar (h-12) */}
+      <div className="ps-controlbar">
+        <div className="ps-tabs" role="tablist" aria-label="Practice workspace mode">
+          <button type="button" role="tab" aria-selected={tab === 'scratchpad'} className={`ps-tab${tab === 'scratchpad' ? ' is-selected' : ''}`} onClick={() => switchTab('scratchpad')}>
+            Scratchpad <span className="ps-tab-count">{DSA_PROBLEMS.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'dsa-bank'} className={`ps-tab${tab === 'dsa-bank' ? ' is-selected' : ''}`} onClick={() => switchTab('dsa-bank')}>
+            AI-Era DSA <span className="ps-tab-count">5,100</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'topic'} className={`ps-tab${tab === 'topic' ? ' is-selected' : ''}`} onClick={() => switchTab('topic')}>
+            Topic Practice <span className="ps-tab-count">{manifest ? manifest.grandTotal.toLocaleString() : '3,570'}</span>
+          </button>
         </div>
 
-        {/* Top Stats Strip */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-            gap: 12,
-          }}
-        >
-          <div style={{ ...cardStyle, padding: '14px 16px' }}>
-            <div style={{ fontFamily: 'monospace', fontSize: 10.5, color: '#94a8c4', letterSpacing: 1 }}>SOLVED</div>
-            <div style={{ marginTop: 6, display: 'flex', alignItems: 'baseline', gap: 6 }}>
-              <span style={{ fontSize: 28, fontWeight: 800, color: '#f8fafc' }}>{totalSolved}</span>
-              <span style={{ fontSize: 13, color: '#7f93af', fontFamily: 'monospace' }}>/ {totalItems}</span>
-            </div>
-            <div style={{ marginTop: 6, fontSize: 11.5, color: '#8da2be' }}>
-              {progress.solvedDsa.length} DSA · {progress.solvedMcq.length} Concept
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0 }}>
+          <div className="ps-inline-stats">
+            <span className="ps-mono">
+              {totalSolved} Solved · {progress.xp} XP · {progress.streak}d Streak
+            </span>
+            <div className="ps-progress-track" aria-hidden="true">
+              <div className="ps-progress-fill" style={{ width: `${pctDone}%` }} />
             </div>
           </div>
+          <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => setDrawerOpen(true)}>
+            <Sparkles size={13} color="#e11d48" /> AI Tutor
+          </button>
+        </div>
+      </div>
 
-          <div style={{ ...cardStyle, padding: '14px 16px' }}>
-            <div style={{ fontFamily: 'monospace', fontSize: 10.5, color: '#94a8c4', letterSpacing: 1 }}>PRACTICE XP</div>
-            <div style={{ marginTop: 6, display: 'flex', alignItems: 'baseline', gap: 6 }}>
-              <span style={{ fontSize: 28, fontWeight: 800, color: '#38bdf8' }}>{progress.xp}</span>
-              <span style={{ fontSize: 12, color: '#7dd3fc', fontFamily: 'monospace' }}>XP</span>
-            </div>
-            <div style={{ marginTop: 6, fontSize: 11.5, color: '#8da2be' }}>
-              {progress.bookmarks.length} bookmarked item{progress.bookmarks.length === 1 ? '' : 's'}
-            </div>
+      {/* B. Tab 1: Full-Height Split-Pane IDE */}
+      {tab === 'scratchpad' && (
+        <>
+          <div className="ps-mobile-pane-switch">
+            <button type="button" className={`ps-mobile-pane-btn${mobilePane === 'list' ? ' is-current' : ''}`} onClick={() => setMobilePane('list')}>
+              Problems ({filteredDsa.length})
+            </button>
+            <button type="button" className={`ps-mobile-pane-btn${mobilePane === 'workspace' ? ' is-current' : ''}`} onClick={() => setMobilePane('workspace')}>
+              Workspace
+            </button>
           </div>
 
-          <div style={{ ...cardStyle, padding: '14px 16px' }}>
-            <div style={{ fontFamily: 'monospace', fontSize: 10.5, color: '#94a8c4', letterSpacing: 1 }}>STREAK</div>
-            <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Flame size={22} color={progress.streak > 0 ? '#fb923c' : '#64748b'} />
-              <span style={{ fontSize: 28, fontWeight: 800, color: progress.streak > 0 ? '#fed7aa' : '#cbd5e1' }}>
-                {progress.streak}
-              </span>
-              <span style={{ fontSize: 12, color: '#94a8c4', fontFamily: 'monospace' }}>
-                {progress.streak === 1 ? 'DAY' : 'DAYS'}
-              </span>
-            </div>
-            <div style={{ marginTop: 6, fontSize: 11.5, color: '#8da2be' }}>
-              Solve 1 item daily to keep your streak
-            </div>
-          </div>
-
-          <div style={{ ...cardStyle, padding: '14px 16px', display: 'grid', gap: 7 }}>
-            <div style={{ fontFamily: 'monospace', fontSize: 10.5, color: '#94a8c4', letterSpacing: 1 }}>
-              DIFFICULTY BREAKDOWN
-            </div>
-            {diffStats.map(row => {
-              const c = diffColor(row.diff)
-              const pct = row.total > 0 ? Math.round((row.done / row.total) * 100) : 0
-              return (
-                <div key={row.diff} style={{ display: 'grid', gap: 3 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontFamily: 'monospace' }}>
-                    <span style={{ color: c.text }}>{row.diff}</span>
-                    <span style={{ color: '#cbd5e1' }}>
-                      {row.done}/{row.total}
-                    </span>
-                  </div>
-                  <div style={{ height: 5, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
-                    <div style={{ width: `${pct}%`, height: '100%', background: c.text, transition: 'width 200ms ease' }} />
-                  </div>
+          <div className="ps-split">
+            {/* Left Sidebar Problem List */}
+            <aside className={`ps-sidebar${mobilePane === 'workspace' ? ' is-hidden-mobile' : ''}`}>
+              <div className="ps-sidebar-filters">
+                <div style={{ position: 'relative' }}>
+                  <Search size={14} color="#71717a" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
+                  <input
+                    type="text"
+                    className="ps-input"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="Search problems…"
+                    style={{ width: '100%', boxSizing: 'border-box', paddingLeft: 32, paddingRight: 10 }}
+                  />
                 </div>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Mode Switcher + Filters */}
-        <div style={{ ...cardStyle, padding: 14, display: 'grid', gap: 12 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => switchMode('dsa')}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 7,
-                  padding: '9px 16px',
-                  background: mode === 'dsa' ? '#e53935' : 'rgba(255,255,255,0.04)',
-                  border: `1px solid ${mode === 'dsa' ? '#ff6b6b' : 'rgba(200,214,232,0.18)'}`,
-                  color: mode === 'dsa' ? '#fff' : '#cbd5e1',
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                <Code2 size={14} /> DSA Arena ({DSA_PROBLEMS.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode('mcq')}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 7,
-                  padding: '9px 16px',
-                  background: mode === 'mcq' ? '#e53935' : 'rgba(255,255,255,0.04)',
-                  border: `1px solid ${mode === 'mcq' ? '#ff6b6b' : 'rgba(200,214,232,0.18)'}`,
-                  color: mode === 'mcq' ? '#fff' : '#cbd5e1',
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                <Lightbulb size={14} /> Topic Practice ({manifest ? `${manifest.grandTotal.toLocaleString()} Qs` : '3,570 Qs'})
-              </button>
-            </div>
-
-            <div style={{ position: 'relative', minWidth: 220, flex: '1 1 220px', maxWidth: 320 }}>
-              <Search size={14} color="#7f93af" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
-              <input
-                type="text"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder={mode === 'dsa' ? 'Search problems or topics…' : 'Search questions or topics…'}
-                aria-label="Search practice items"
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  padding: '8px 10px 8px 32px',
-                  background: '#070b12',
-                  border: '1px solid rgba(200,214,232,0.2)',
-                  color: '#f4f7fb',
-                  fontSize: 13,
-                }}
-              />
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            {(['All', ...DIFF_LIST] as const).map(d => {
-              const selected = diffFilter === d
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDiffFilter(d)}
-                  style={{
-                    padding: '6px 12px',
-                    fontFamily: 'monospace',
-                    fontSize: 11.5,
-                    cursor: 'pointer',
-                    background: selected ? 'rgba(56,189,248,0.18)' : 'rgba(255,255,255,0.03)',
-                    border: `1px solid ${selected ? '#38bdf8' : 'rgba(200,214,232,0.16)'}`,
-                    color: selected ? '#e0f2fe' : '#9fb3ce',
-                  }}
-                >
-                  {d}
-                </button>
-              )
-            })}
-
-            <select
-              value={topicFilter}
-              onChange={e => setTopicFilter(e.target.value)}
-              aria-label="Filter by topic"
-              style={{
-                padding: '6px 10px',
-                background: '#070b12',
-                border: '1px solid rgba(200,214,232,0.2)',
-                color: '#dce8f6',
-                fontFamily: 'monospace',
-                fontSize: 11.5,
-              }}
-            >
-              {(mode === 'dsa' ? dsaTopics : mcqTopics).map(t => (
-                <option key={t} value={t}>
-                  {t === 'All' ? 'All Topics' : t}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value as StatusFilter)}
-              aria-label="Filter by status"
-              style={{
-                padding: '6px 10px',
-                background: '#070b12',
-                border: '1px solid rgba(200,214,232,0.2)',
-                color: '#dce8f6',
-                fontFamily: 'monospace',
-                fontSize: 11.5,
-              }}
-            >
-              <option value="All">Status: All</option>
-              <option value="Solved">Status: Solved</option>
-              <option value="Unsolved">Status: Unsolved</option>
-              <option value="Saved">Status: Bookmarked</option>
-            </select>
-
-            {(diffFilter !== 'All' || topicFilter !== 'All' || statusFilter !== 'All' || search) && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  padding: '6px 10px',
-                  background: 'transparent',
-                  border: '1px solid rgba(200,214,232,0.2)',
-                  color: '#94a8c4',
-                  fontFamily: 'monospace',
-                  fontSize: 11.5,
-                  cursor: 'pointer',
-                }}
-              >
-                <RotateCcw size={12} /> Reset
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Main Workspace */}
-        {mode === 'dsa' ? (
-          <div style={{ display: 'grid', gap: 14 }}>
-            {/* Sub-toggle inside DSA Arena */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setDsaSubMode('scratchpad')
-                  setShardDoubtOverride(null)
-                }}
-                style={{
-                  padding: '8px 14px',
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  background: dsaSubMode === 'scratchpad' ? 'rgba(56,189,248,0.18)' : 'rgba(255,255,255,0.03)',
-                  border: `1px solid ${dsaSubMode === 'scratchpad' ? '#38bdf8' : 'rgba(200,214,232,0.18)'}`,
-                  color: dsaSubMode === 'scratchpad' ? '#e0f2fe' : '#9fb3ce',
-                }}
-              >
-                Coding Scratchpad ({DSA_PROBLEMS.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setDsaSubMode('bank')}
-                style={{
-                  padding: '8px 14px',
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  background: dsaSubMode === 'bank' ? 'rgba(229,57,53,0.22)' : 'rgba(255,255,255,0.03)',
-                  border: `1px solid ${dsaSubMode === 'bank' ? '#ff6b6b' : 'rgba(200,214,232,0.18)'}`,
-                  color: dsaSubMode === 'bank' ? '#fff' : '#9fb3ce',
-                }}
-              >
-                AI-Era DSA Bank (5,100 Qs)
-              </button>
-            </div>
-
-            {dsaSubMode === 'bank' ? (
-              <DsaShardBank
-                solvedIds={progress.solvedMcq}
-                missedFirstTryIds={progress.missedFirstTryIds}
-                bookmarks={progress.bookmarks}
-                onMarkSolved={item => {
-                  setProgress(prev => {
-                    if (prev.solvedMcq.includes(item.id) || prev.missedFirstTryIds.includes(item.id)) return prev
-                    const s = bumpStreak(prev)
-                    return { ...prev, solvedMcq: [...prev.solvedMcq, item.id], xp: prev.xp + item.xp, streak: s.streak, lastSolvedDay: s.lastSolvedDay }
-                  })
-                }}
-                onMarkMissed={markMissedFirstTry}
-                onToggleBookmark={toggleBookmark}
-                onAskDoubt={item => {
-                  setShardDoubtOverride(item)
-                  setDrawerOpen(true)
-                }}
-                cardStyle={cardStyle}
-              />
-            ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, alignItems: 'start' }}>
-            {/* Left Problem List */}
-            <div style={{ ...cardStyle, padding: 12, display: 'grid', gap: 8, maxHeight: 720, overflowY: 'auto' }}>
-              <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#94a8c4', padding: '2px 4px', display: 'flex', justifyContent: 'space-between' }}>
-                <span>PROBLEMS</span>
-                <span>{filteredDsa.length} shown</span>
-              </div>
-              {filteredDsa.length === 0 ? (
-                <div style={{ padding: 24, textAlign: 'center', color: '#8da2be', fontSize: 13 }}>
-                  No problems match your current filters.
-                </div>
-              ) : (
-                filteredDsa.map(prob => {
-                  const isSelected = prob.id === selectedDsa.id
-                  const isSolved = progress.solvedDsa.includes(prob.id)
-                  const isSaved = progress.bookmarks.includes(prob.id)
-                  const c = diffColor(prob.difficulty)
-                  return (
-                    <button
-                      key={prob.id}
-                      type="button"
-                      onClick={() => setSelectedDsaId(prob.id)}
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '11px 12px',
-                        cursor: 'pointer',
-                        background: isSelected ? 'rgba(56,189,248,0.12)' : 'rgba(255,255,255,0.02)',
-                        border: `1px solid ${isSelected ? 'rgba(56,189,248,0.5)' : 'rgba(200,214,232,0.1)'}`,
-                        color: '#f4f7fb',
-                        display: 'grid',
-                        gap: 6,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 13.5, fontWeight: 700, color: isSolved ? '#86efac' : '#f4f7fb' }}>
-                          {isSolved ? '✓ ' : ''}
-                          {prob.title}
-                        </span>
-                        {isSaved && <Bookmark size={13} fill="#fbbf24" color="#fbbf24" />}
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontFamily: 'monospace', fontSize: 10.5 }}>
-                        <span style={{ padding: '2px 6px', color: c.text, background: c.bg, border: `1px solid ${c.border}` }}>
-                          {prob.difficulty}
-                        </span>
-                        <span style={{ color: '#94a8c4' }}>{prob.topic}</span>
-                        <span style={{ color: '#7dd3fc', marginLeft: 'auto' }}>+{prob.xp} XP</span>
-                      </div>
-                    </button>
-                  )
-                })
-              )}
-            </div>
-
-            {/* Right Problem Solver */}
-            <div style={{ ...cardStyle, padding: 18, display: 'grid', gap: 14, gridColumn: 'span 1' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
-                <div style={{ display: 'grid', gap: 6 }}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                    {(() => {
-                      const c = diffColor(selectedDsa.difficulty)
-                      return (
-                        <span style={{ padding: '3px 8px', fontFamily: 'monospace', fontSize: 11, color: c.text, background: c.bg, border: `1px solid ${c.border}` }}>
-                          {selectedDsa.difficulty}
-                        </span>
-                      )
-                    })()}
-                    <span style={{ padding: '3px 8px', fontFamily: 'monospace', fontSize: 11, color: '#cbd5e1', background: 'rgba(255,255,255,0.06)' }}>
-                      {selectedDsa.topic}
-                    </span>
-                    <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#7dd3fc' }}>+{selectedDsa.xp} XP</span>
-                  </div>
-                  <h2 style={{ margin: 0, fontSize: 22, letterSpacing: -0.3 }}>{selectedDsa.title}</h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => toggleBookmark(selectedDsa.id)}
-                  aria-label="Toggle bookmark"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '7px 12px',
-                    background: dsaBookmarked ? 'rgba(251,191,36,0.14)' : 'rgba(255,255,255,0.04)',
-                    border: `1px solid ${dsaBookmarked ? 'rgba(251,191,36,0.5)' : 'rgba(200,214,232,0.2)'}`,
-                    color: dsaBookmarked ? '#fde68a' : '#cbd5e1',
-                    fontFamily: 'monospace',
-                    fontSize: 11.5,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Bookmark size={13} fill={dsaBookmarked ? '#fbbf24' : 'none'} /> {dsaBookmarked ? 'Saved' : 'Save'}
-                </button>
-              </div>
-
-              <p style={{ margin: 0, color: '#dce8f6', fontSize: 14, lineHeight: 1.65 }}>{selectedDsa.statement}</p>
-
-              {/* Examples */}
-              <div style={{ display: 'grid', gap: 8 }}>
-                <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#94a8c4', letterSpacing: 1 }}>EXAMPLES</div>
-                {selectedDsa.examples.map((ex, i) => (
-                  <div key={i} style={{ padding: 12, background: '#070b12', border: '1px solid rgba(200,214,232,0.12)', fontFamily: 'monospace', fontSize: 12, display: 'grid', gap: 4 }}>
-                    <div><span style={{ color: '#7f93af' }}>Input:</span> <span style={{ color: '#e2e8f0' }}>{ex.input}</span></div>
-                    <div><span style={{ color: '#7f93af' }}>Output:</span> <span style={{ color: '#86efac' }}>{ex.output}</span></div>
-                    <div style={{ color: '#94a8c4', fontFamily: 'inherit', fontSize: 12 }}>{ex.explanation}</div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Constraints */}
-              <div style={{ display: 'grid', gap: 6 }}>
-                <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#94a8c4', letterSpacing: 1 }}>CONSTRAINTS</div>
-                <ul style={{ margin: 0, paddingLeft: 18, color: '#b7c7db', fontSize: 13, display: 'grid', gap: 3 }}>
-                  {selectedDsa.constraints.map((con, i) => (
-                    <li key={i}>{con}</li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Scratchpad Editor */}
-              <div style={{ display: 'grid', gap: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#94a8c4', letterSpacing: 1 }}>CODE SCRATCHPAD</span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {LANG_LIST.map(l => (
-                      <button
-                        key={l}
-                        type="button"
-                        onClick={() => setLang(l)}
-                        style={{
-                          padding: '4px 10px',
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          cursor: 'pointer',
-                          background: lang === l ? 'rgba(229,57,53,0.22)' : 'rgba(255,255,255,0.04)',
-                          border: `1px solid ${lang === l ? '#ff6b6b' : 'rgba(200,214,232,0.18)'}`,
-                          color: lang === l ? '#fff' : '#9fb3ce',
-                        }}
-                      >
-                        {l}
-                      </button>
+                <div className="ps-filter-row">
+                  <select className="ps-select" value={diffFilter} onChange={e => setDiffFilter(e.target.value as 'All' | PracticeDifficulty)}>
+                    <option value="All">All Difficulty</option>
+                    <option value="Beginner">Beginner</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Advanced">Advanced</option>
+                  </select>
+                  <select className="ps-select" value={topicFilter} onChange={e => setTopicFilter(e.target.value)}>
+                    {dsaTopics.map(t => (
+                      <option key={t} value={t}>{t === 'All' ? 'All Topics' : t}</option>
                     ))}
-                  </div>
+                  </select>
+                  <select className="ps-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value as StatusFilter)}>
+                    <option value="All">All Status</option>
+                    <option value="Solved">Solved</option>
+                    <option value="Unsolved">Unsolved</option>
+                    <option value="Saved">Saved</option>
+                  </select>
                 </div>
-                <textarea
-                  value={currentCode}
-                  onChange={e => setCodeDrafts(prev => ({ ...prev, [draftKey]: e.target.value }))}
-                  rows={8}
-                  spellCheck={false}
-                  aria-label="Solution code scratchpad"
-                  style={{
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    padding: 12,
-                    background: '#05080d',
-                    border: '1px solid rgba(200,214,232,0.2)',
-                    color: '#e2e8f0',
-                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                    fontSize: 13,
-                    lineHeight: 1.55,
-                    resize: 'vertical',
-                  }}
-                />
               </div>
 
-              {/* Action Row */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                <button
-                  type="button"
-                  onClick={() => toggleDsaSolved(selectedDsa)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    padding: '10px 16px',
-                    background: dsaSolved ? 'rgba(34,197,94,0.2)' : '#e53935',
-                    border: `1px solid ${dsaSolved ? 'rgba(74,222,128,0.55)' : '#ff6b6b'}`,
-                    color: '#fff',
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <CheckCircle2 size={15} /> {dsaSolved ? 'Solved ✓ (Click to Undo)' : `Mark as Solved (+${selectedDsa.xp} XP)`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setRevealedHints(prev => ({
-                      ...prev,
-                      [selectedDsa.id]: Math.min(selectedDsa.hints.length, (prev[selectedDsa.id] ?? 0) + 1),
-                    }))
-                  }
-                  disabled={currentHintsShown >= selectedDsa.hints.length}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    padding: '10px 14px',
-                    background: 'rgba(255,255,255,0.04)',
-                    border: '1px solid rgba(200,214,232,0.22)',
-                    color: currentHintsShown >= selectedDsa.hints.length ? '#64748b' : '#e2e8f0',
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    cursor: currentHintsShown >= selectedDsa.hints.length ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  <Lightbulb size={14} /> Hint ({currentHintsShown}/3)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowApproach(prev => ({ ...prev, [selectedDsa.id]: !prev[selectedDsa.id] }))}
-                  style={{
-                    padding: '10px 14px',
-                    background: 'rgba(255,255,255,0.04)',
-                    border: '1px solid rgba(200,214,232,0.22)',
-                    color: '#e2e8f0',
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {approachVisible ? 'Hide Approach' : 'View Solution Approach'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(true)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    padding: '10px 14px',
-                    background: 'rgba(56,189,248,0.14)',
-                    border: '1px solid rgba(56,189,248,0.42)',
-                    color: '#e0f2fe',
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Sparkles size={14} /> Ask AI Doubt
-                </button>
-              </div>
-
-              {/* Progressive Hints */}
-              {currentHintsShown > 0 && (
-                <div style={{ padding: 12, background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.28)', display: 'grid', gap: 8 }}>
-                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#fde68a', letterSpacing: 1 }}>
-                    UNLOCKED HINTS
-                  </div>
-                  {selectedDsa.hints.slice(0, currentHintsShown).map((hint, idx) => (
-                    <div key={idx} style={{ fontSize: 13, color: '#fef3c7', lineHeight: 1.5 }}>
-                      <strong>Hint {idx + 1}:</strong> {hint}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Solution Approach */}
-              {approachVisible && (
-                <div style={{ padding: 14, background: 'rgba(56,189,248,0.08)', border: '1px solid rgba(56,189,248,0.32)', display: 'grid', gap: 8 }}>
-                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#7dd3fc', letterSpacing: 1 }}>
-                    SOLUTION APPROACH
-                  </div>
-                  <p style={{ margin: 0, fontSize: 13.5, color: '#e2e8f0', lineHeight: 1.6 }}>{selectedDsa.approach}</p>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontFamily: 'monospace', fontSize: 11.5, color: '#bae6fd' }}>
-                    <span>Time: {selectedDsa.timeComplexity}</span>
-                    <span>Space: {selectedDsa.spaceComplexity}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-            )}
-          </div>
-        ) : (
-          /* Topic Practice (Lazy-loaded 500+ Qs/topic packs with pagination) */
-          <div style={{ display: 'grid', gap: 14 }}>
-            {/* Topic Selector Cards */}
-            {manifest && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
-                {manifest.topics.map(t => {
-                  const isPicked = t.slug === selectedPackSlug
-                  return (
-                    <button
-                      key={t.slug}
-                      type="button"
-                      onClick={() => {
-                        setSelectedPackSlug(t.slug)
-                        setTopicFilter('All')
-                      }}
-                      style={{
-                        textAlign: 'left',
-                        padding: '12px 13px',
-                        cursor: 'pointer',
-                        background: isPicked ? 'rgba(56,189,248,0.14)' : 'rgba(11,17,27,0.88)',
-                        border: `1px solid ${isPicked ? '#38bdf8' : 'rgba(200,214,232,0.14)'}`,
-                        color: '#f4f7fb',
-                        display: 'grid',
-                        gap: 5,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 13.5, fontWeight: 700 }}>{t.name}</span>
-                        <span style={{ fontFamily: 'monospace', fontSize: 10.5, color: '#7dd3fc' }}>{t.total} Qs</span>
-                      </div>
-                      <div style={{ fontSize: 11, color: '#8da2be', lineHeight: 1.35 }}>{t.description}</div>
-                      <div style={{ fontFamily: 'monospace', fontSize: 10, color: '#94a8c4' }}>
-                        B:{t.counts.Beginner} · I:{t.counts.Intermediate} · A:{t.counts.Advanced}
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            {(manifestErr || packErr) && (
-              <div style={{ padding: '9px 12px', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.35)', fontSize: 12.5, color: '#fde68a' }}>
-                {packErr || manifestErr}
-              </div>
-            )}
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, alignItems: 'start' }}>
-              <div style={{ ...cardStyle, padding: 12, display: 'grid', gap: 8, maxHeight: 720, overflowY: 'auto' }}>
-                <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#94a8c4', padding: '2px 4px', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                  <span>{selectedPackSlug.toUpperCase()} BANK</span>
-                  <span>{packLoading ? 'Loading…' : `${filteredMcq.length} matched`}</span>
-                </div>
-                {packLoading ? (
-                  <div style={{ padding: 28, textAlign: 'center', color: '#7dd3fc', fontFamily: 'monospace', fontSize: 12 }}>
-                    Loading {selectedPackSlug} question pack…
-                  </div>
-                ) : pagedMcq.length === 0 ? (
-                  <div style={{ padding: 24, textAlign: 'center', color: '#8da2be', fontSize: 13 }}>
-                    No questions match your current filters.
-                  </div>
+              <div className="ps-list-scroll">
+                {filteredDsa.length === 0 ? (
+                  <div style={{ padding: 28, textAlign: 'center', fontSize: 13, color: '#71717a' }}>No problems match your filters.</div>
                 ) : (
-                  pagedMcq.map(item => {
-                    const isSelected = item.id === selectedMcq.id
-                    const isSolved = progress.solvedMcq.includes(item.id)
-                    const isMissed = progress.missedFirstTryIds.includes(item.id)
-                    const isSaved = progress.bookmarks.includes(item.id)
-                    const c = diffColor(item.difficulty)
+                  filteredDsa.map(prob => {
+                    const isSel = prob.id === selectedDsa.id
+                    const isSol = progress.solvedDsa.includes(prob.id)
                     return (
                       <button
-                        key={item.id}
+                        key={prob.id}
                         type="button"
-                        onClick={() => setSelectedMcqId(item.id)}
-                        style={{
-                          width: '100%',
-                          textAlign: 'left',
-                          padding: '11px 12px',
-                          cursor: 'pointer',
-                          background: isSelected ? 'rgba(56,189,248,0.12)' : 'rgba(255,255,255,0.02)',
-                          border: `1px solid ${isSelected ? 'rgba(56,189,248,0.5)' : 'rgba(200,214,232,0.1)'}`,
-                          color: '#f4f7fb',
-                          display: 'grid',
-                          gap: 6,
+                        onClick={() => {
+                          setSelectedDsaId(prob.id)
+                          setMobilePane('workspace')
                         }}
+                        className={`ps-list-row${isSel ? ' is-selected' : ''}`}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: isSolved ? '#86efac' : isMissed ? '#fca5a5' : '#f4f7fb', lineHeight: 1.35 }}>
-                            {isSolved ? '✓ ' : ''}
-                            {item.question}
-                          </span>
-                          {isSaved && <Bookmark size={13} fill="#fbbf24" color="#fbbf24" style={{ flexShrink: 0 }} />}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {isSol ? <CheckCircle2 size={14} color="#10b981" style={{ flexShrink: 0 }} /> : <Circle size={14} color="#52525b" style={{ flexShrink: 0 }} />}
+                          <span style={{ fontSize: 13.5, fontWeight: 500, color: '#f4f4f5', flex: 1 }}>{prob.title}</span>
+                          <span className="ps-mono" style={{ fontSize: 11.5, color: '#71717a' }}>+{prob.xp} XP</span>
                         </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontFamily: 'monospace', fontSize: 10.5 }}>
-                          <span style={{ padding: '2px 6px', color: c.text, background: c.bg, border: `1px solid ${c.border}` }}>
-                            {item.difficulty}
-                          </span>
-                          <span style={{ color: '#94a8c4' }}>{item.subtopic || item.topic}</span>
-                          {isMissed && !isSolved && (
-                            <span style={{ padding: '2px 6px', color: '#fde68a', background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.34)' }}>
-                              Retried · 0 XP
-                            </span>
-                          )}
-                          <span style={{ color: '#7dd3fc', marginLeft: 'auto' }}>{isMissed && !isSolved ? '0 XP' : `+${item.xp} XP`}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, paddingLeft: 22, fontSize: 11.5, color: '#71717a' }}>
+                          <span className={`ps-diff-dot ${diffClass(prob.difficulty)}`} />
+                          <span>{prob.difficulty}</span>
+                          <span>· {prob.topic}</span>
                         </div>
                       </button>
                     )
                   })
                 )}
+              </div>
+            </aside>
 
-                {/* Pagination Bar */}
-                {!packLoading && totalPackPages > 1 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(200,214,232,0.1)' }}>
-                    <button
-                      type="button"
-                      disabled={safePackPage <= 1}
-                      onClick={() => setPackPage(p => Math.max(1, p - 1))}
-                      style={{
-                        padding: '5px 10px',
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        background: 'rgba(255,255,255,0.04)',
-                        border: '1px solid rgba(200,214,232,0.2)',
-                        color: safePackPage <= 1 ? '#64748b' : '#e2e8f0',
-                        cursor: safePackPage <= 1 ? 'not-allowed' : 'pointer',
-                      }}
-                    >
-                      Prev
-                    </button>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: 'monospace', fontSize: 11, color: '#94a8c4' }}>
-                      Page
-                      <input
-                        type="number"
-                        min={1}
-                        max={totalPackPages}
-                        value={safePackPage}
-                        onChange={e => {
-                          const v = Number(e.target.value)
-                          if (Number.isFinite(v)) setPackPage(Math.max(1, Math.min(totalPackPages, Math.round(v))))
-                        }}
-                        style={{
-                          width: 48,
-                          padding: '3px 5px',
-                          background: '#05080d',
-                          border: '1px solid rgba(200,214,232,0.22)',
-                          color: '#f4f7fb',
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          textAlign: 'center',
-                        }}
-                      />
-                      / {totalPackPages}
-                    </label>
-                    <button
-                      type="button"
-                      disabled={safePackPage >= totalPackPages}
-                      onClick={() => setPackPage(p => Math.min(totalPackPages, p + 1))}
-                      style={{
-                        padding: '5px 10px',
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        background: 'rgba(255,255,255,0.04)',
-                        border: '1px solid rgba(200,214,232,0.2)',
-                        color: safePackPage >= totalPackPages ? '#64748b' : '#e2e8f0',
-                        cursor: safePackPage >= totalPackPages ? 'not-allowed' : 'pointer',
-                      }}
-                    >
-                      Next
-                    </button>
+            {/* Right Problem & Editor Pane */}
+            <section className={`ps-workspace${mobilePane === 'list' ? ' is-hidden-mobile' : ''}`}>
+              <div className="ps-workspace-scroll">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <h1 style={{ margin: 0, fontSize: 'clamp(1.25rem, 2.5vw, 1.55rem)', fontWeight: 600, letterSpacing: -0.3 }}>
+                      {selectedDsa.title}
+                    </h1>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                      <span className={`ps-badge ${diffClass(selectedDsa.difficulty)}`}>{selectedDsa.difficulty}</span>
+                      <span className="ps-badge">{selectedDsa.topic}</span>
+                      <span className="ps-mono" style={{ fontSize: 12, color: '#a1a1aa' }}>+{selectedDsa.xp} XP</span>
+                    </div>
+                  </div>
+                  <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => toggleBookmark(selectedDsa.id)} aria-label="Toggle bookmark">
+                    <Bookmark size={14} fill={dsaSaved ? '#f59e0b' : 'none'} color={dsaSaved ? '#f59e0b' : 'currentColor'} />
+                    {dsaSaved ? 'Saved' : 'Save'}
+                  </button>
+                </div>
+
+                <p style={{ margin: 0, fontSize: 14, lineHeight: 1.7, color: '#d4d4d8' }}>{selectedDsa.statement}</p>
+
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: '#a1a1aa' }}>Examples</div>
+                  {selectedDsa.examples.map((ex, i) => (
+                    <div key={i} className="ps-nested ps-mono" style={{ fontSize: 13, display: 'grid', gap: 4 }}>
+                      <div><span style={{ color: '#71717a' }}>Input: </span><span style={{ color: '#f4f4f5' }}>{ex.input}</span></div>
+                      <div><span style={{ color: '#71717a' }}>Output: </span><span style={{ color: '#6ee7b7' }}>{ex.output}</span></div>
+                      <div style={{ color: '#a1a1aa', fontFamily: 'inherit', fontSize: 12.5, marginTop: 2 }}>{ex.explanation}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: '#a1a1aa' }}>Constraints</div>
+                  <ul style={{ margin: 0, paddingLeft: 18, color: '#a1a1aa', fontSize: 13, lineHeight: 1.65 }}>
+                    {selectedDsa.constraints.map((c, i) => (
+                      <li key={i}>{c}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Code Scratchpad Card */}
+                <div className="ps-editor-card">
+                  <div className="ps-editor-bar">
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {LANG_LIST.map(l => (
+                        <button
+                          key={l}
+                          type="button"
+                          onClick={() => setLang(l)}
+                          style={{
+                            height: 26,
+                            padding: '0 10px',
+                            borderRadius: 5,
+                            border: 'none',
+                            background: lang === l ? '#14171d' : 'transparent',
+                            color: lang === l ? '#f4f4f5' : '#71717a',
+                            fontSize: 12,
+                            fontWeight: lang === l ? 600 : 500,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={() => void copyCode()}>
+                        {copiedCode ? <Check size={12} /> : <Copy size={12} />} {copiedCode ? 'Copied' : 'Copy'}
+                      </button>
+                      <button
+                        type="button"
+                        className="ps-ghost-btn"
+                        style={{ height: 26 }}
+                        onClick={() => setCodeDrafts(prev => ({ ...prev, [draftKey]: selectedDsa.starterCode[lang] }))}
+                      >
+                        <RotateCcw size={12} /> Reset
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    value={currentCode}
+                    onChange={e => setCodeDrafts(prev => ({ ...prev, [draftKey]: e.target.value }))}
+                    spellCheck={false}
+                    aria-label="Solution code scratchpad"
+                    className="ps-editor-textarea"
+                  />
+                </div>
+
+                {currentHintsShown > 0 && (
+                  <div className="ps-nested" style={{ display: 'grid', gap: 6 }}>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: '#fcd34d' }}>Hints ({currentHintsShown}/3)</div>
+                    {selectedDsa.hints.slice(0, currentHintsShown).map((h, i) => (
+                      <div key={i} style={{ fontSize: 13, color: '#d4d4d8', lineHeight: 1.55 }}>
+                        <strong style={{ color: '#f4f4f5' }}>{i + 1}.</strong> {h}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {approachVisible && (
+                  <div className="ps-nested" style={{ display: 'grid', gap: 6 }}>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: '#f4f4f5' }}>Solution Approach</div>
+                    <p style={{ margin: 0, fontSize: 13.5, color: '#d4d4d8', lineHeight: 1.6 }}>{selectedDsa.approach}</p>
+                    <div className="ps-mono" style={{ fontSize: 12, color: '#a1a1aa', display: 'flex', gap: 16 }}>
+                      <span>Time: {selectedDsa.timeComplexity}</span>
+                      <span>Space: {selectedDsa.spaceComplexity}</span>
+                    </div>
                   </div>
                 )}
               </div>
 
-              <div style={{ ...cardStyle, padding: 20, display: 'grid', gap: 16 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    {(() => {
-                      const c = diffColor(selectedMcq.difficulty)
-                      return (
-                        <span style={{ padding: '3px 8px', fontFamily: 'monospace', fontSize: 11, color: c.text, background: c.bg, border: `1px solid ${c.border}` }}>
-                          {selectedMcq.difficulty}
-                        </span>
-                      )
-                    })()}
-                  <span style={{ padding: '3px 8px', fontFamily: 'monospace', fontSize: 11, color: '#cbd5e1', background: 'rgba(255,255,255,0.06)' }}>
-                    {selectedMcq.topic}
-                  </span>
-                  <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#7dd3fc' }}>+{selectedMcq.xp} XP</span>
-                </div>
+              {/* Sticky Bottom Action Bar */}
+              <div className="ps-actionbar">
                 <button
                   type="button"
-                  onClick={() => toggleBookmark(selectedMcq.id)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '6px 11px',
-                    background: mcqBookmarked ? 'rgba(251,191,36,0.14)' : 'rgba(255,255,255,0.04)',
-                    border: `1px solid ${mcqBookmarked ? 'rgba(251,191,36,0.5)' : 'rgba(200,214,232,0.2)'}`,
-                    color: mcqBookmarked ? '#fde68a' : '#cbd5e1',
-                    fontFamily: 'monospace',
-                    fontSize: 11.5,
-                    cursor: 'pointer',
-                  }}
+                  className={`ps-btn ${dsaSolved ? 'ps-btn-solved' : 'ps-btn-primary'}`}
+                  onClick={() => toggleDsaSolved(selectedDsa)}
                 >
-                  <Bookmark size={13} fill={mcqBookmarked ? '#fbbf24' : 'none'} /> {mcqBookmarked ? 'Saved' : 'Save'}
+                  <CheckCircle2 size={15} />
+                  {dsaSolved ? 'Solved ✓' : `Mark Solved (+${selectedDsa.xp} XP)`}
+                </button>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="ps-btn ps-btn-secondary"
+                    disabled={currentHintsShown >= selectedDsa.hints.length}
+                    onClick={() => setRevealedHints(prev => ({ ...prev, [selectedDsa.id]: Math.min(selectedDsa.hints.length, (prev[selectedDsa.id] ?? 0) + 1) }))}
+                  >
+                    <Lightbulb size={14} /> Hint ({currentHintsShown}/3)
+                  </button>
+                  <button
+                    type="button"
+                    className="ps-btn ps-btn-secondary"
+                    onClick={() => setShowApproach(prev => ({ ...prev, [selectedDsa.id]: !prev[selectedDsa.id] }))}
+                  >
+                    {approachVisible ? 'Hide Solution' : 'Solution'}
+                  </button>
+                  <button type="button" className="ps-btn ps-btn-secondary" onClick={() => setDrawerOpen(true)}>
+                    <Sparkles size={14} color="#e11d48" /> Ask AI Tutor
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </>
+      )}
+
+      {/* C. Tab 2: AI-Era DSA Bank (5,100) */}
+      {tab === 'dsa-bank' && (
+        <DsaShardBank
+          solvedIds={progress.solvedMcq}
+          missedFirstTryIds={progress.missedFirstTryIds}
+          bookmarks={progress.bookmarks}
+          onMarkSolved={item => {
+            setProgress(prev => {
+              if (prev.solvedMcq.includes(item.id) || prev.missedFirstTryIds.includes(item.id)) return prev
+              const s = bumpStreak(prev)
+              return { ...prev, solvedMcq: [...prev.solvedMcq, item.id], xp: prev.xp + item.xp, streak: s.streak, lastSolvedDay: s.lastSolvedDay }
+            })
+          }}
+          onMarkMissed={markMissedFirstTry}
+          onToggleBookmark={toggleBookmark}
+          onAskDoubt={item => {
+            setShardDoubtOverride(item)
+            setDrawerOpen(true)
+          }}
+        />
+      )}
+
+      {/* D. Tab 3: Topic Practice (3,570) */}
+      {tab === 'topic' && (
+        <div className="ps-container">
+          {manifest && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {manifest.topics.map(t => {
+                const picked = t.slug === selectedPackSlug
+                return (
+                  <button
+                    key={t.slug}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPackSlug(t.slug)
+                      setTopicFilter('All')
+                    }}
+                    style={{
+                      height: 32,
+                      padding: '0 11px',
+                      borderRadius: 7,
+                      border: `1px solid ${picked ? 'rgba(225,29,72,0.55)' : 'rgba(255,255,255,0.08)'}`,
+                      background: picked ? 'rgba(225,29,72,0.12)' : '#0e1014',
+                      color: picked ? '#f4f4f5' : '#a1a1aa',
+                      fontSize: 12.5,
+                      fontWeight: picked ? 600 : 500,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <span>{t.name}</span>
+                    <span className="ps-mono" style={{ fontSize: 11, color: '#71717a' }}>{t.total}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {(manifestErr || packErr) && (
+            <div className="ps-nested" style={{ color: '#fcd34d', fontSize: 13 }}>{packErr || manifestErr}</div>
+          )}
+
+          <div className="ps-card" style={{ padding: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 180 }}>
+              <Search size={14} color="#71717a" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
+              <input
+                type="text"
+                className="ps-input"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search topic questions…"
+                style={{ width: '100%', boxSizing: 'border-box', paddingLeft: 32, paddingRight: 10 }}
+              />
+            </div>
+            <select className="ps-select" value={diffFilter} onChange={e => setDiffFilter(e.target.value as 'All' | PracticeDifficulty)}>
+              <option value="All">All Difficulty</option>
+              <option value="Beginner">Beginner</option>
+              <option value="Intermediate">Intermediate</option>
+              <option value="Advanced">Advanced</option>
+            </select>
+            <select className="ps-select" value={topicFilter} onChange={e => setTopicFilter(e.target.value)}>
+              {mcqTopics.map(t => (
+                <option key={t} value={t}>{t === 'All' ? 'All Subtopics' : t}</option>
+              ))}
+            </select>
+            <select className="ps-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value as StatusFilter)}>
+              <option value="All">All Status</option>
+              <option value="Solved">Solved</option>
+              <option value="Unsolved">Unsolved</option>
+              <option value="Saved">Bookmarked</option>
+            </select>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, alignItems: 'start' }}>
+            <div className="ps-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 680 }}>
+              <div style={{ padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#71717a' }}>
+                <span>{selectedPackSlug}</span>
+                <span className="ps-mono">{packLoading ? 'Loading…' : `${filteredMcq.length} matched`}</span>
+              </div>
+              <div style={{ overflowY: 'auto', flex: 1 }}>
+                {packLoading ? (
+                  <div style={{ padding: 28, textAlign: 'center', color: '#a1a1aa', fontSize: 13 }}>Loading topic pack…</div>
+                ) : pagedMcq.length === 0 ? (
+                  <div style={{ padding: 24, textAlign: 'center', color: '#71717a', fontSize: 13 }}>No matching questions.</div>
+                ) : (
+                  pagedMcq.map(item => {
+                    const isSel = item.id === selectedMcq.id
+                    const isSol = progress.solvedMcq.includes(item.id)
+                    const isMissed = progress.missedFirstTryIds.includes(item.id)
+                    const isSaved = progress.bookmarks.includes(item.id)
+                    return (
+                      <button key={item.id} type="button" onClick={() => setSelectedMcqId(item.id)} className={`ps-list-row${isSel ? ' is-selected' : ''}`}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                          <span style={{ fontSize: 13, fontWeight: 500, color: isSol ? '#6ee7b7' : '#f4f4f5', lineHeight: 1.4 }}>{item.question}</span>
+                          {isSaved && <Bookmark size={12} fill="#f59e0b" color="#f59e0b" style={{ flexShrink: 0, marginTop: 2 }} />}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: '#71717a' }}>
+                          <span className={`ps-diff-dot ${diffClass(item.difficulty)}`} />
+                          <span>{item.difficulty}</span>
+                          <span>· {item.subtopic || item.topic}</span>
+                          {isMissed && !isSol && <span style={{ color: '#fcd34d' }}>· 0 XP</span>}
+                          <span className="ps-mono" style={{ marginLeft: 'auto' }}>{isSol ? '✓' : isMissed ? '0 XP' : `+${item.xp}`}</span>
+                        </div>
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+
+              {!packLoading && totalPackPages > 1 && (
+                <div style={{ padding: '10px 14px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" disabled={safePackPage <= 1} onClick={() => setPackPage(p => Math.max(1, p - 1))}>
+                    Prev
+                  </button>
+                  <span className="ps-mono" style={{ fontSize: 12, color: '#a1a1aa' }}>{safePackPage} / {totalPackPages}</span>
+                  <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" disabled={safePackPage >= totalPackPages} onClick={() => setPackPage(p => Math.min(totalPackPages, p + 1))}>
+                    Next
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="ps-card" style={{ padding: 22, display: 'grid', gap: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className={`ps-badge ${diffClass(selectedMcq.difficulty)}`}>{selectedMcq.difficulty}</span>
+                  <span className="ps-badge">{selectedMcq.subtopic || selectedMcq.topic}</span>
+                  <span className="ps-mono" style={{ fontSize: 12, color: '#71717a' }}>+{selectedMcq.xp} XP</span>
+                </div>
+                <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => toggleBookmark(selectedMcq.id)}>
+                  <Bookmark size={13} fill={progress.bookmarks.includes(selectedMcq.id) ? '#f59e0b' : 'none'} color={progress.bookmarks.includes(selectedMcq.id) ? '#f59e0b' : 'currentColor'} />
+                  {progress.bookmarks.includes(selectedMcq.id) ? 'Saved' : 'Save'}
                 </button>
               </div>
 
-              <h2 style={{ margin: 0, fontSize: 20, lineHeight: 1.4 }}>{selectedMcq.question}</h2>
+              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, lineHeight: 1.45, color: '#f4f4f5' }}>{selectedMcq.question}</h2>
 
-              <div style={{ display: 'grid', gap: 10 }}>
+              <div style={{ display: 'grid', gap: 8 }}>
                 {selectedMcq.options.map((opt, idx) => {
                   const answered = mcqPicked !== undefined
                   const isCorrect = idx === selectedMcq.correctIndex
                   const isPicked = idx === mcqPicked
-                  let bg = 'rgba(255,255,255,0.03)'
-                  let border = 'rgba(200,214,232,0.18)'
-                  let color = '#e2e8f0'
-                  if (answered && isCorrect) {
-                    bg = 'rgba(34,197,94,0.16)'
-                    border = 'rgba(74,222,128,0.55)'
-                    color = '#dcfce7'
-                  } else if (answered && isPicked && !isCorrect) {
-                    bg = 'rgba(239,68,68,0.16)'
-                    border = 'rgba(248,113,113,0.55)'
-                    color = '#fee2e2'
-                  }
+                  const cls = answered ? (isCorrect ? 'ps-mcq-opt is-correct' : isPicked ? 'ps-mcq-opt is-wrong' : 'ps-mcq-opt') : 'ps-mcq-opt'
                   return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => answerMcq(selectedMcq, idx)}
-                      disabled={answered}
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '12px 14px',
-                        background: bg,
-                        border: `1px solid ${border}`,
-                        color,
-                        fontSize: 14,
-                        cursor: answered ? 'default' : 'pointer',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: 10,
-                      }}
-                    >
+                    <button key={idx} type="button" disabled={answered} className={cls} onClick={() => answerMcq(selectedMcq, idx)}>
                       <span>{opt}</span>
-                      {answered && isCorrect && <CheckCircle2 size={16} color="#4ade80" />}
-                      {answered && isPicked && !isCorrect && <XCircle size={16} color="#f87171" />}
+                      {answered && isCorrect && <CheckCircle2 size={16} color="#10b981" />}
+                      {answered && isPicked && !isCorrect && <XCircle size={16} color="#e11d48" />}
                     </button>
                   )
                 })}
@@ -1452,30 +889,17 @@ export function PracticePage() {
 
               {mcqPicked !== undefined && (
                 <>
-                  <div
-                    style={{
-                      padding: 14,
-                      background: mcqPicked === selectedMcq.correctIndex ? 'rgba(34,197,94,0.09)' : 'rgba(239,68,68,0.09)',
-                      border: `1px solid ${mcqPicked === selectedMcq.correctIndex ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'}`,
-                      display: 'grid',
-                      gap: 6,
-                    }}
-                  >
-                    <div style={{ fontFamily: 'monospace', fontSize: 11.5, fontWeight: 700, color: mcqPicked === selectedMcq.correctIndex ? '#86efac' : '#fca5a5' }}>
+                  <div className="ps-nested" style={{ display: 'grid', gap: 6 }}>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: mcqPicked === selectedMcq.correctIndex ? '#6ee7b7' : '#fda4af' }}>
                       {mcqPicked === selectedMcq.correctIndex
                         ? progress.missedFirstTryIds.includes(selectedMcq.id)
-                          ? 'CORRECT ON RETRY · 0 XP (learning only)'
+                          ? 'Correct on retry · 0 XP (learning only)'
                           : mcqSolved
-                          ? `CORRECT · +${selectedMcq.xp} XP RECORDED`
-                          : 'CORRECT!'
-                        : 'NOT QUITE — REVIEW EXPLANATION'}
+                          ? `Correct · +${selectedMcq.xp} XP recorded`
+                          : 'Correct!'
+                        : 'Incorrect — review explanation'}
                     </div>
-                    <p style={{ margin: 0, fontSize: 13.5, color: '#e2e8f0', lineHeight: 1.55 }}>{selectedMcq.explanation}</p>
-                    {progress.missedFirstTryIds.includes(selectedMcq.id) && (
-                      <div style={{ fontSize: 11.5, color: '#fde68a', fontFamily: 'monospace' }}>
-                        First attempt missed — retry for learning only (0 XP).
-                      </div>
-                    )}
+                    <p style={{ margin: 0, fontSize: 13.5, color: '#d4d4d8', lineHeight: 1.6 }}>{selectedMcq.explanation}</p>
                   </div>
 
                   {mcqPicked !== selectedMcq.correctIndex && (
@@ -1493,10 +917,11 @@ export function PracticePage() {
                 </>
               )}
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {mcqPicked !== undefined && (
                   <button
                     type="button"
+                    className="ps-btn ps-btn-secondary"
                     onClick={() =>
                       setMcqChoice(prev => {
                         const copy = { ...prev }
@@ -1504,148 +929,90 @@ export function PracticePage() {
                         return copy
                       })
                     }
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '9px 14px',
-                      background: 'rgba(255,255,255,0.04)',
-                      border: '1px solid rgba(200,214,232,0.22)',
-                      color: '#cbd5e1',
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                      cursor: 'pointer',
-                    }}
                   >
-                    <RotateCcw size={13} /> {progress.missedFirstTryIds.includes(selectedMcq.id) ? 'Practice Retry (0 XP)' : 'Retry Question'}
+                    <RotateCcw size={13} />
+                    {progress.missedFirstTryIds.includes(selectedMcq.id) ? 'Practice Retry (0 XP)' : 'Retry'}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(true)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    padding: '9px 14px',
-                    background: 'rgba(56,189,248,0.14)',
-                    border: '1px solid rgba(56,189,248,0.42)',
-                    color: '#e0f2fe',
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Sparkles size={14} /> Ask AI Doubt
+                <button type="button" className="ps-btn ps-btn-secondary" onClick={() => setDrawerOpen(true)}>
+                  <Sparkles size={14} color="#e11d48" /> Ask AI Tutor
                 </button>
               </div>
             </div>
-            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* Slide-over AI Doubt Solver Drawer */}
+      {/* Calm Slide-over AI Tutor Drawer */}
       {drawerOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="AI Doubt Solver"
+          aria-label="AI Tutor"
           onClick={() => setDrawerOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.68)',
-            zIndex: 90,
-            display: 'flex',
-            justifyContent: 'flex-end',
-          }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 90, display: 'flex', justifyContent: 'flex-end' }}
         >
           <div
             onClick={e => e.stopPropagation()}
             style={{
-              width: 'min(100%, 440px)',
+              width: 'min(100%, 420px)',
               height: '100%',
-              background: '#080d16',
-              borderLeft: '1px solid rgba(56,189,248,0.3)',
+              background: '#0c0e12',
+              borderLeft: '1px solid rgba(255,255,255,0.08)',
               display: 'flex',
               flexDirection: 'column',
-              boxShadow: '-12px 0 40px rgba(0,0,0,0.6)',
             }}
           >
-            <div style={{ padding: '16px 18px', borderBottom: '1px solid rgba(200,214,232,0.14)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div style={{ padding: '14px 16px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'monospace', fontSize: 11, color: '#7dd3fc', letterSpacing: 1 }}>
-                  <Sparkles size={13} /> AI DOUBT SOLVER
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#f4f4f5', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Sparkles size={14} color="#e11d48" /> AI Tutor
                 </div>
-                <div style={{ fontSize: 14, fontWeight: 700, marginTop: 2, color: '#f4f7fb' }}>
-                  {mode === 'dsa' ? selectedDsa.title : `${selectedMcq.topic} (${selectedMcq.difficulty})`}
+                <div style={{ fontSize: 12, color: '#71717a', marginTop: 2 }}>
+                  {shardDoubtOverride ? shardDoubtOverride.subtopic : tab === 'scratchpad' ? selectedDsa.title : selectedMcq.topic}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Close AI Doubt Solver"
-                style={{ background: 'transparent', border: '1px solid rgba(200,214,232,0.2)', color: '#cbd5e1', padding: 6, cursor: 'pointer' }}
-              >
+              <button type="button" className="ps-ghost-btn" onClick={() => setDrawerOpen(false)} aria-label="Close AI Tutor">
                 <X size={16} />
               </button>
             </div>
 
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(200,214,232,0.1)', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {QUICK_PROMPTS.map(prompt => (
-                <button
-                  key={prompt}
-                  type="button"
-                  disabled={doubtBusy}
-                  onClick={() => void askDoubt(prompt)}
-                  style={{
-                    padding: '5px 10px',
-                    background: 'rgba(56,189,248,0.1)',
-                    border: '1px solid rgba(56,189,248,0.32)',
-                    color: '#bae6fd',
-                    fontSize: 11.5,
-                    cursor: doubtBusy ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  {prompt}
+            <div style={{ padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {QUICK_PROMPTS.map(p => (
+                <button key={p} type="button" className="ps-btn ps-btn-secondary ps-btn-sm" disabled={doubtBusy} onClick={() => void askDoubt(p)}>
+                  {p}
                 </button>
               ))}
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'grid', gap: 12, alignContent: 'start' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'grid', gap: 10, alignContent: 'start' }}>
               {doubtMessages.length === 0 ? (
-                <div style={{ padding: 16, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(200,214,232,0.12)', fontSize: 13, color: '#9fb3ce', lineHeight: 1.55 }}>
-                  Ask a doubt about the current item or tap a quick prompt above. Your code scratchpad is sent automatically for debugging help in DSA Arena.
+                <div className="ps-nested" style={{ fontSize: 13, color: '#a1a1aa', lineHeight: 1.6 }}>
+                  Ask a question about the selected item or tap a quick prompt above. Your code scratchpad is attached automatically for debugging help.
                 </div>
               ) : (
                 doubtMessages.map(msg => (
                   <div
                     key={msg.id}
                     style={{
-                      padding: 12,
-                      background: msg.role === 'user' ? 'rgba(229,57,53,0.14)' : 'rgba(56,189,248,0.08)',
-                      border: `1px solid ${msg.role === 'user' ? 'rgba(229,57,53,0.35)' : 'rgba(56,189,248,0.28)'}`,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      background: msg.role === 'user' ? 'rgba(225,29,72,0.14)' : '#14171d',
+                      border: `1px solid ${msg.role === 'user' ? 'rgba(225,29,72,0.32)' : 'rgba(255,255,255,0.08)'}`,
                       justifySelf: msg.role === 'user' ? 'end' : 'start',
                       maxWidth: '92%',
                       whiteSpace: 'pre-wrap',
                       fontSize: 13,
                       lineHeight: 1.55,
-                      color: '#e2e8f0',
+                      color: '#f4f4f5',
                     }}
                   >
-                    {msg.note && (
-                      <div style={{ fontFamily: 'monospace', fontSize: 10, color: '#7dd3fc', marginBottom: 4, letterSpacing: 0.6 }}>
-                        {msg.note}
-                      </div>
-                    )}
+                    {msg.note && <div style={{ fontSize: 10.5, color: '#71717a', marginBottom: 4 }}>{msg.note}</div>}
                     {msg.text}
                   </div>
                 ))
               )}
-              {doubtBusy && (
-                <div style={{ fontFamily: 'monospace', fontSize: 11.5, color: '#7dd3fc' }}>Thinking…</div>
-              )}
+              {doubtBusy && <div style={{ fontSize: 12, color: '#a1a1aa' }}>Thinking…</div>}
             </div>
 
             <form
@@ -1653,37 +1020,18 @@ export function PracticePage() {
                 e.preventDefault()
                 void askDoubt(doubtInput)
               }}
-              style={{ padding: 12, borderTop: '1px solid rgba(200,214,232,0.14)', display: 'flex', gap: 8 }}
+              style={{ padding: 12, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', gap: 8 }}
             >
               <input
                 type="text"
+                className="ps-input"
                 value={doubtInput}
                 onChange={e => setDoubtInput(e.target.value)}
-                placeholder="Ask your coding doubt…"
-                style={{
-                  flex: 1,
-                  padding: '9px 11px',
-                  background: '#05080d',
-                  border: '1px solid rgba(200,214,232,0.22)',
-                  color: '#f4f7fb',
-                  fontSize: 13,
-                }}
+                placeholder="Ask a follow-up question…"
+                style={{ flex: 1, padding: '0 11px' }}
               />
-              <button
-                type="submit"
-                disabled={doubtBusy || !doubtInput.trim()}
-                aria-label="Send doubt"
-                style={{
-                  padding: '0 14px',
-                  background: '#e53935',
-                  border: '1px solid #ff6b6b',
-                  color: '#fff',
-                  cursor: doubtBusy || !doubtInput.trim() ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                }}
-              >
-                <Send size={15} />
+              <button type="submit" className="ps-btn ps-btn-primary" disabled={doubtBusy || !doubtInput.trim()} aria-label="Send question">
+                <Send size={14} />
               </button>
             </form>
           </div>

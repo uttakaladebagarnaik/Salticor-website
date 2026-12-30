@@ -117,6 +117,39 @@ const STATIC_SEO: Record<string, SeoConfig> = {
     robots: 'index, follow',
     canonical: `${SITE_ORIGIN}/verify`,
   },
+  '/verify-batch': {
+    title: 'Bulk Verify | SALTICOR',
+    description: 'Recruiter and campus bulk verification for SALTICOR Learner IDs.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/verify-batch`,
+  },
+  '/leaderboard': {
+    title: 'Leaderboard | SALTICOR',
+    description: 'Public leaderboard of verified SALTICOR learners ranked by XP and integrity seal.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/leaderboard`,
+  },
+  '/pricing': {
+    title: 'Plans | SALTICOR',
+    description: 'Affordable student-first packs and Pro Pass for SALTICOR learners.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/pricing`,
+  },
+  '/practice': {
+    title: 'Practice Arena | SALTICOR',
+    description: 'DSA scratchpad, AI-Era DSA bank, and topic practice workspace for verified SALTICOR learners.',
+    robots: 'noindex, nofollow',
+  },
+  '/ctf': {
+    title: 'CTF Arena | SALTICOR',
+    description: 'Defensive weekly mini-CTF missions and decoder toolkit for verified SALTICOR learners.',
+    robots: 'noindex, nofollow',
+  },
+  '/terminal': {
+    title: 'Terminal | SALTICOR',
+    description: 'In-memory Linux and crypto learning terminal for verified SALTICOR learners.',
+    robots: 'noindex, nofollow',
+  },
 }
 
 const PRIVATE_PREFIXES = [

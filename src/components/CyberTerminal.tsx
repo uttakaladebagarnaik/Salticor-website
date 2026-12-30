@@ -137,19 +137,21 @@ export function CyberTerminal({
         position: fullscreen ? 'fixed' : 'relative',
         inset: fullscreen ? 12 : undefined,
         zIndex: fullscreen ? 80 : undefined,
-        background: '#05080d',
-        border: '1px solid rgba(56,189,248,0.34)',
-        boxShadow: '0 20px 56px rgba(0,0,0,0.6)',
+        background: '#0e1014',
+        border: '1px solid rgba(255,255,255,0.08)',
+        borderRadius: 12,
+        overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
+        flex: fullscreen ? undefined : 1,
         minHeight: fullscreen ? 'calc(100vh - 24px)' : 480,
-        maxHeight: fullscreen ? 'calc(100vh - 24px)' : '72vh',
+        maxHeight: fullscreen ? 'calc(100vh - 24px)' : 'calc(100vh - 140px)',
       }}
     >
       {/* Top Bar */}
-      <div style={{ padding: '9px 12px', background: 'rgba(15,23,42,0.9)', borderBottom: '1px solid rgba(200,214,232,0.14)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontFamily: 'monospace', fontSize: 11.5, color: '#7dd3fc' }}>
-          <TerminalIcon size={14} color="#ff6b6b" /> {promptText}
+      <div style={{ padding: '9px 12px', background: '#0c0e12', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <div className="ps-mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, color: '#a1a1aa' }}>
+          <TerminalIcon size={14} color="#e11d48" /> {promptText}
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           <button
@@ -246,20 +248,22 @@ export function CyberTerminal({
       </div>
 
       {/* Android Quick-Key Bar */}
-      <div style={{ padding: '7px 10px', borderTop: '1px solid rgba(200,214,232,0.1)', display: 'flex', flexWrap: 'wrap', gap: 6, background: 'rgba(11,17,27,0.95)' }}>
+      <div style={{ padding: '8px 10px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', gap: 6, background: '#14171d' }}>
         {QUICK_KEYS.map(k => (
           <button
             key={k}
             type="button"
             onClick={() => handleQuickKey(k)}
+            className="ps-mono"
             style={{
-              padding: '5px 9px',
-              background: 'rgba(56,189,248,0.1)',
-              border: '1px solid rgba(56,189,248,0.28)',
-              color: '#bae6fd',
-              fontFamily: 'monospace',
-              fontSize: 11,
+              padding: '5px 10px',
+              borderRadius: 6,
+              background: '#0e1014',
+              border: '1px solid rgba(255,255,255,0.09)',
+              color: '#d4d4d8',
+              fontSize: 11.5,
               cursor: 'pointer',
+              flexShrink: 0,
             }}
           >
             {k}

@@ -164,30 +164,31 @@ export function AiTutorSolution({
   return (
     <div
       style={{
-        padding: 14,
-        background: 'rgba(56,189,248,0.08)',
-        border: '1px solid rgba(56,189,248,0.34)',
+        padding: '14px 16px',
+        background: '#14171d',
+        border: '1px solid rgba(255,255,255,0.08)',
+        borderRadius: 10,
         display: 'grid',
         gap: 8,
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: 'monospace', fontSize: 11, fontWeight: 700, color: '#7dd3fc', letterSpacing: 0.8 }}>
-          <Sparkles size={13} /> AI TUTOR SOLUTION
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: '#f4f4f5' }}>
+          <Sparkles size={13} color="#e11d48" /> AI Tutor Explanation
         </span>
         {!state.loading && (
-          <span style={{ fontFamily: 'monospace', fontSize: 10, color: '#94a8c4' }}>
-            {state.source === 'ai' ? 'Cached AI walkthrough' : 'Curated mentor breakdown'}
+          <span className="ps-mono" style={{ fontSize: 11, color: '#71717a' }}>
+            {state.source === 'ai' ? 'Cached AI walkthrough' : 'Mentor breakdown'}
           </span>
         )}
       </div>
 
       {state.loading ? (
-        <div style={{ fontFamily: 'monospace', fontSize: 12, color: '#bae6fd' }}>
+        <div style={{ fontSize: 12.5, color: '#a1a1aa' }}>
           Generating step-by-step walkthrough…
         </div>
       ) : (
-        <div style={{ fontSize: 13.2, color: '#e2e8f0', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+        <div style={{ fontSize: 13.5, color: '#d4d4d8', lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>
           {state.text}
         </div>
       )}
