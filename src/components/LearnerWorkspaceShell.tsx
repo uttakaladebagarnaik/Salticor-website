@@ -26,16 +26,21 @@ export function LearnerWorkspaceShell({ children }: { children: ReactNode }) {
 
   const primaryLinks = [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/roadmaps', label: 'Roadmaps & Paths', icon: Compass },
-    { to: '/practice', label: 'Missions', icon: Target },
-    { to: '/handbooks', label: 'Handbooks & Tools', icon: BookOpen },
-    { to: '/squad-quiz', label: 'Competitions', icon: Trophy },
+    { to: '/learn', label: 'Learn', icon: BookOpen },
+    { to: '/roadmaps', label: 'Roadmaps', icon: Compass },
+    { to: '/missions', label: 'Missions', icon: Target },
+    { to: '/error-doctor', label: 'Error Doctor', icon: Swords },
+    { to: '/mistake-notebook', label: 'Mistake Notebook', icon: Trophy },
   ]
 
   const secondaryLinks = [
-    { to: '/leaderboard', label: 'My Progress', icon: Swords },
-    { to: profileUrl, label: 'My Profile', icon: User },
     { to: '/pro', label: 'Career Hub', icon: Briefcase, career: true },
+    { to: '/practice', label: 'Practice Arena', icon: Target },
+    { to: '/ctf', label: 'CTF Arena', icon: Swords },
+    { to: '/terminal', label: 'Studio IDE', icon: Compass },
+    { to: '/duel', label: '1v1 Duels', icon: Trophy },
+    { to: '/scam-check', label: 'Scam Check', icon: BookOpen },
+    { to: profileUrl, label: 'My Profile', icon: User },
     { to: '/settings', label: 'Settings', icon: Settings },
   ]
 
@@ -119,9 +124,9 @@ export function LearnerWorkspaceShell({ children }: { children: ReactNode }) {
           <Compass size={18} />
           <span>Paths</span>
         </Link>
-        <Link to="/handbooks" className={`sd-mobile-tab${pathname === '/handbooks' ? ' is-current' : ''}`}>
-          <BookOpen size={18} />
-          <span>Books</span>
+        <Link to="/missions" className={`sd-mobile-tab${pathname === '/missions' ? ' is-current' : ''}`}>
+          <Target size={18} />
+          <span>Missions</span>
         </Link>
         <Link to="/pro" className={`sd-mobile-tab${pathname === '/pro' ? ' is-current' : ''}`}>
           <Briefcase size={18} />

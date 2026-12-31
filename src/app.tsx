@@ -40,6 +40,10 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage').then(m => ({ de
 const RoadmapsPage = lazy(() => import('./pages/RoadmapsPage').then(m => ({ default: m.RoadmapsPage })))
 const HandbooksPage = lazy(() => import('./pages/HandbooksPage').then(m => ({ default: m.HandbooksPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
+const LearnPage = lazy(() => import('./pages/LearnPage').then(m => ({ default: m.LearnPage })))
+const MissionsPage = lazy(() => import('./pages/MissionsPage').then(m => ({ default: m.MissionsPage })))
+const ErrorDoctorPage = lazy(() => import('./pages/ErrorDoctorPage').then(m => ({ default: m.ErrorDoctorPage })))
+const MistakeNotebookPage = lazy(() => import('./pages/MistakeNotebookPage').then(m => ({ default: m.MistakeNotebookPage })))
 const PracticePage = lazy(() => import('./pages/PracticePage').then(m => ({ default: m.PracticePage })))
 const CtfPage = lazy(() => import('./pages/CtfPage').then(m => ({ default: m.CtfPage })))
 import { useAuth } from './auth'
@@ -340,7 +344,11 @@ function PageFrame({ children }: { children: ReactNode }) {
     location.pathname === '/dashboard' ||
     location.pathname === '/roadmaps' ||
     location.pathname === '/handbooks' ||
-    location.pathname === '/settings'
+    location.pathname === '/settings' ||
+    location.pathname === '/learn' ||
+    location.pathname === '/missions' ||
+    location.pathname === '/error-doctor' ||
+    location.pathname === '/mistake-notebook'
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }) }, [location.pathname])
   if (isStandaloneArena) return <>{children}</>
   return (
@@ -2083,6 +2091,10 @@ export default function App() {
         <Route path="/roadmaps" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Roadmaps…</div></div>}><RoadmapsPage /></Suspense>} />
         <Route path="/handbooks" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Handbooks…</div></div>}><HandbooksPage /></Suspense>} />
         <Route path="/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Settings…</div></div>}><SettingsPage /></Suspense>} />
+        <Route path="/learn" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Learning Hub…</div></div>}><LearnPage /></Suspense>} />
+        <Route path="/missions" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Skill Missions…</div></div>}><MissionsPage /></Suspense>} />
+        <Route path="/error-doctor" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Error Doctor…</div></div>}><ErrorDoctorPage /></Suspense>} />
+        <Route path="/mistake-notebook" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Mistake Notebook…</div></div>}><MistakeNotebookPage /></Suspense>} />
         <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arena…</div></div>}><PracticePage /></Suspense>} />
         <Route path="/ctf" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading CTF arena…</div></div>}><CtfPage /></Suspense>} />
         <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />

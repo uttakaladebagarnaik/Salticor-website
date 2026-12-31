@@ -202,6 +202,29 @@ const STATIC_SEO: Record<string, SeoConfig> = {
     description: 'Low-Data Mode, shared lab PC safety controls, and hint language preferences.',
     robots: 'noindex, nofollow',
   },
+  '/learn': {
+    title: 'Learning Hub | SALTICOR',
+    description: 'Searchable multi-domain learning paths and printable A4 quick handbooks.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/learn`,
+  },
+  '/missions': {
+    title: 'Practical Skill Missions | SALTICOR',
+    description: '18 hands-on debugging, SQL, security, web, DSA, and cloud proof-of-work labs.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/missions`,
+  },
+  '/error-doctor': {
+    title: 'Error Doctor | SALTICOR',
+    description: 'Hint-first multi-domain error diagnosis for C, Python, JS/React, SQL, Linux & Git.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/error-doctor`,
+  },
+  '/mistake-notebook': {
+    title: 'Mistake Notebook | SALTICOR',
+    description: 'Private spaced-revision mistake notebook (1, 3, 7, 14-day schedule).',
+    robots: 'noindex, nofollow',
+  },
 }
 
 const PRIVATE_PREFIXES = [
