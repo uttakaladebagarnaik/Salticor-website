@@ -1,0 +1,391 @@
+/* ============================================================
+   SALTICOR Flagship Design System — Calm Deep Obsidian + Electric Cyan
+   Strictly scoped to workspace shell / new pages so /pro keeps its warm studio look.
+   ============================================================ */
+
+:root {
+  --sd-bg: #080d18;
+  --sd-surface: #111827;
+  --sd-surface-hover: #162033;
+  --sd-surface-soft: #0c1322;
+  --sd-border: #253247;
+  --sd-border-strong: #334561;
+  --sd-cyan: #00d5ff;
+  --sd-cyan-soft: rgba(0, 213, 255, 0.12);
+  --sd-cyan-border: rgba(0, 213, 255, 0.36);
+  --sd-violet: #8b5cf6;
+  --sd-green: #10b981;
+  --sd-amber: #f59e0b;
+  --sd-rose: #f43f5e;
+  --sd-text: #f4f7fb;
+  --sd-muted: #94a3b8;
+  --sd-radius: 12px;
+  --sd-radius-lg: 14px;
+}
+
+/* Respect Low-Data Mode & Reduced Motion globally */
+body.low-data-mode *,
+body.low-data-mode *::before,
+body.low-data-mode *::after {
+  animation: none !important;
+  transition: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body.low-data-mode .sd-card,
+body.low-data-mode .sd-hero-card {
+  box-shadow: none !important;
+  background: #111827 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sd-shell *,
+  .sd-shell *::before,
+  .sd-shell *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.sd-shell {
+  min-height: 100vh;
+  background: var(--sd-bg);
+  color: var(--sd-text);
+  font-family: 'DM Sans', Inter, system-ui, -apple-system, sans-serif;
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+}
+
+.sd-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: #0a101d;
+  border-right: 1px solid var(--sd-border);
+  padding: 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sd-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--sd-text);
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  padding: 4px 6px;
+}
+
+.sd-brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(0, 213, 255, 0.14);
+  border: 1px solid var(--sd-cyan-border);
+  color: var(--sd-cyan);
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 13px;
+}
+
+.sd-nav-group {
+  display: grid;
+  gap: 3px;
+}
+
+.sd-nav-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+  padding: 0 10px 4px;
+}
+
+.sd-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  color: var(--sd-muted);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  border: 1px solid transparent;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.sd-nav-link:hover {
+  background: var(--sd-surface-hover);
+  color: var(--sd-text);
+}
+
+.sd-nav-link.is-current {
+  background: var(--sd-cyan-soft);
+  border-color: var(--sd-cyan-border);
+  color: var(--sd-cyan);
+  font-weight: 600;
+}
+
+.sd-nav-link.is-career {
+  color: #fda4af;
+}
+.sd-nav-link.is-career:hover {
+  background: rgba(236, 72, 153, 0.12);
+  color: #ffe4e6;
+}
+
+.sd-sidebar-foot {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--sd-border);
+  display: grid;
+  gap: 8px;
+}
+
+.sd-main {
+  min-width: 0;
+  padding: 26px 28px 64px;
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+
+.sd-card {
+  background: var(--sd-surface);
+  border: 1px solid var(--sd-border);
+  border-radius: var(--sd-radius-lg);
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.sd-card-hover {
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+.sd-card-hover:hover {
+  border-color: var(--sd-cyan-border);
+  background: var(--sd-surface-hover);
+  transform: translateY(-1px);
+}
+
+.sd-hero-card {
+  background: linear-gradient(135deg, #0d1b2f 0%, #111827 62%, #131c31 100%);
+  border: 1px solid var(--sd-cyan-border);
+  border-radius: var(--sd-radius-lg);
+  padding: 24px;
+  box-shadow: 0 18px 42px -24px rgba(0, 213, 255, 0.35);
+  display: grid;
+  gap: 14px;
+}
+
+.sd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+.sd-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.sd-btn-primary {
+  background: var(--sd-cyan);
+  color: #06101c;
+}
+.sd-btn-primary:hover:not(:disabled) {
+  background: #3be0ff;
+  transform: translateY(-1px);
+}
+.sd-btn-secondary {
+  background: var(--sd-surface-soft);
+  color: var(--sd-text);
+  border-color: var(--sd-border-strong);
+}
+.sd-btn-secondary:hover:not(:disabled) {
+  background: var(--sd-surface-hover);
+  border-color: var(--sd-cyan-border);
+}
+.sd-btn-sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.sd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+  border: 1px solid var(--sd-border-strong);
+  background: var(--sd-surface-soft);
+  color: var(--sd-muted);
+  white-space: nowrap;
+}
+.sd-badge-cyan {
+  background: var(--sd-cyan-soft);
+  border-color: var(--sd-cyan-border);
+  color: var(--sd-cyan);
+}
+.sd-badge-green {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+}
+.sd-badge-violet {
+  background: rgba(139, 92, 246, 0.14);
+  border-color: rgba(139, 92, 246, 0.42);
+  color: #c4b5fd;
+}
+.sd-badge-amber {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fde68a;
+}
+
+.sd-num {
+  font-variant-numeric: tabular-nums;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.sd-input,
+.sd-textarea,
+.sd-select {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 9px;
+  border: 1px solid var(--sd-border-strong);
+  background: var(--sd-surface-soft);
+  color: var(--sd-text);
+  font-size: 13px;
+  padding: 9px 12px;
+  outline: none;
+  font-family: inherit;
+}
+.sd-input:focus,
+.sd-textarea:focus,
+.sd-select:focus {
+  border-color: var(--sd-cyan);
+}
+
+/* 12-Week Activity Heatmap */
+.sd-heatmap {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 5px;
+}
+.sd-hm-col {
+  display: grid;
+  grid-template-rows: repeat(7, 12px);
+  gap: 5px;
+}
+.sd-hm-cell {
+  border-radius: 3px;
+  background: #162033;
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+.sd-hm-cell.l1 { background: rgba(0, 213, 255, 0.25); }
+.sd-hm-cell.l2 { background: rgba(0, 213, 255, 0.52); }
+.sd-hm-cell.l3 { background: #00d5ff; }
+.sd-hm-cell.l4 { background: #10b981; }
+
+/* Mobile Bottom Nav & Drawer */
+.sd-mobile-bar {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .sd-shell {
+    grid-template-columns: 1fr;
+    padding-bottom: 72px;
+  }
+  .sd-sidebar {
+    display: none;
+  }
+  .sd-main {
+    padding: 18px 14px 36px;
+    gap: 16px;
+  }
+  .sd-mobile-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    height: 62px;
+    background: #0a101d;
+    border-top: 1px solid var(--sd-border);
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: center;
+    padding: 0 4px;
+  }
+  .sd-mobile-tab {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--sd-muted);
+    text-decoration: none;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 6px 2px;
+  }
+  .sd-mobile-tab.is-current {
+    color: var(--sd-cyan);
+  }
+}
+
+/* Printable A4 Handbooks */
+@media print {
+  .sd-sidebar,
+  .sd-mobile-bar,
+  .no-print {
+    display: none !important;
+  }
+  .sd-shell {
+    display: block !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+  }
+  .sd-main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  .sd-card {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}

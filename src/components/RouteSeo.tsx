@@ -179,6 +179,29 @@ const STATIC_SEO: Record<string, SeoConfig> = {
     robots: 'index, follow',
     canonical: `${SITE_ORIGIN}/scam-check`,
   },
+  '/dashboard': {
+    title: 'Learner Dashboard | SALTICOR',
+    description: 'Daily mission, 12-week activity heatmap, skill progress, and weekly college sprints.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/dashboard`,
+  },
+  '/roadmaps': {
+    title: 'Roadmaps & Learning Paths | SALTICOR',
+    description: 'Structured Beginner to Advanced roadmaps across Web Dev, Cybersecurity, DSA, Data/AI, Cloud & Career Engineering.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/roadmaps`,
+  },
+  '/handbooks': {
+    title: 'Handbooks & Tools Hub | SALTICOR',
+    description: 'Printable A4 revision handbooks plus zero-login JSON, Base64/JWT, Regex, and Big-O tools.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/handbooks`,
+  },
+  '/settings': {
+    title: 'Workspace Settings | SALTICOR',
+    description: 'Low-Data Mode, shared lab PC safety controls, and hint language preferences.',
+    robots: 'noindex, nofollow',
+  },
 }
 
 const PRIVATE_PREFIXES = [

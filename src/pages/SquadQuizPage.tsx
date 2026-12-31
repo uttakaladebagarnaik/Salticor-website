@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Copy, Plus, RotateCcw, Share2, Trash2, XCircle } from 'lucide-react'
 import { FlexCardModal } from '../components/FlexCardModal'
 import { CampusEventKit } from '../components/CampusEventKit'
+import { getWeeklySprintMeta } from '../lib/proofStore'
 import { readVerifiedLearner } from '../components/LearnerAccessGate'
 
 type QuizQuestion = {
@@ -382,6 +383,21 @@ export function SquadQuizPage() {
           Squad Quiz <span>Builder.</span>
         </h1>
         <p>Create a 3–10 question tech quiz encoded directly into a shareable URL link. No account or database storage required.</p>
+      </div>
+
+      <div className="eco-card" style={{ marginBottom: 16, border: '1px solid rgba(0,213,255,0.35)', background: 'linear-gradient(135deg, #0b1628 0%, #111827 100%)', display: 'grid', gap: 8 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontFamily: 'monospace', fontSize: 11, fontWeight: 700, color: '#00d5ff', letterSpacing: 1 }}>
+            LIVE THIS WEEK · {getWeeklySprintMeta().endsInLabel.toUpperCase()}
+          </span>
+          <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#6ee7b7' }}>
+            Top-10 Recognition Badge
+          </span>
+        </div>
+        <div style={{ fontSize: 19, fontWeight: 800, color: '#f4f7fb' }}>{getWeeklySprintMeta().title}</div>
+        <div style={{ fontSize: 13, color: '#94a3b8' }}>
+          {getWeeklySprintMeta().subtitle} Fairness rules: 5 focused challenges · ranked by difficulty weight, completion quality &amp; tie-break time.
+        </div>
       </div>
 
       <div className="eco-card" style={{ display: 'grid', gap: 12, marginBottom: 16 }}>

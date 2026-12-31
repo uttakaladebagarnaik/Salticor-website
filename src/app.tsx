@@ -36,6 +36,10 @@ const SquadQuizPage = lazy(() => import('./pages/SquadQuizPage').then(m => ({ de
 const DuelPage = lazy(() => import('./pages/DuelPage').then(m => ({ default: m.DuelPage })))
 const ScamCheckPage = lazy(() => import('./pages/ScamCheckPage').then(m => ({ default: m.ScamCheckPage })))
 const PublicProfilePage = lazy(() => import('./pages/PublicProfilePage').then(m => ({ default: m.PublicProfilePage })))
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })))
+const RoadmapsPage = lazy(() => import('./pages/RoadmapsPage').then(m => ({ default: m.RoadmapsPage })))
+const HandbooksPage = lazy(() => import('./pages/HandbooksPage').then(m => ({ default: m.HandbooksPage })))
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
 const PracticePage = lazy(() => import('./pages/PracticePage').then(m => ({ default: m.PracticePage })))
 const CtfPage = lazy(() => import('./pages/CtfPage').then(m => ({ default: m.CtfPage })))
 import { useAuth } from './auth'
@@ -119,6 +123,9 @@ function Header() {
               More <ChevronDown size={13} />
             </button>
             <div className="nav-popover">
+              <Link to="/dashboard">Learner Dashboard</Link>
+              <Link to="/roadmaps">Roadmaps &amp; Paths</Link>
+              <Link to="/handbooks">Handbooks &amp; Tools</Link>
               <Link to="/leadership">Leadership</Link>
               <Link to="/events">Events &amp; Workshops</Link>
               <Link to="/duel">1v1 Speed Duels</Link>
@@ -244,6 +251,18 @@ function Header() {
               Studio IDE
               <ArrowUpRight size={14} />
             </Link>
+            <Link to="/dashboard">
+              Dashboard
+              <ArrowUpRight size={14} />
+            </Link>
+            <Link to="/roadmaps">
+              Roadmaps
+              <ArrowUpRight size={14} />
+            </Link>
+            <Link to="/handbooks">
+              Handbooks
+              <ArrowUpRight size={14} />
+            </Link>
             <Link to="/pro" style={{ color: '#fda4af', fontWeight: 700 }}>
               Career Hub
               <ArrowUpRight size={14} />
@@ -312,7 +331,16 @@ function Footer() {
 
 function PageFrame({ children }: { children: ReactNode }) {
   const location = useLocation()
-  const isStandaloneArena = location.pathname === '/practice' || location.pathname === '/ctf' || location.pathname === '/terminal' || location.pathname === '/pro' || location.pathname === '/placement'
+  const isStandaloneArena =
+    location.pathname === '/practice' ||
+    location.pathname === '/ctf' ||
+    location.pathname === '/terminal' ||
+    location.pathname === '/pro' ||
+    location.pathname === '/placement' ||
+    location.pathname === '/dashboard' ||
+    location.pathname === '/roadmaps' ||
+    location.pathname === '/handbooks' ||
+    location.pathname === '/settings'
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }) }, [location.pathname])
   if (isStandaloneArena) return <>{children}</>
   return (
@@ -2051,6 +2079,10 @@ export default function App() {
         <Route path="/duel" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Speed Duel…</div></div>}><DuelPage /></Suspense>} />
         <Route path="/scam-check" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Scam Check…</div></div>}><ScamCheckPage /></Suspense>} />
         <Route path="/u/:learnerId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Profile…</div></div>}><PublicProfilePage /></Suspense>} />
+        <Route path="/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Dashboard…</div></div>}><DashboardPage /></Suspense>} />
+        <Route path="/roadmaps" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Roadmaps…</div></div>}><RoadmapsPage /></Suspense>} />
+        <Route path="/handbooks" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Handbooks…</div></div>}><HandbooksPage /></Suspense>} />
+        <Route path="/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Settings…</div></div>}><SettingsPage /></Suspense>} />
         <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arena…</div></div>}><PracticePage /></Suspense>} />
         <Route path="/ctf" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading CTF arena…</div></div>}><CtfPage /></Suspense>} />
         <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />

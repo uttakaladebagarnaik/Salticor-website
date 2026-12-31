@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Copy, ExternalLink, Share2, ShieldCheck, Trophy } from 'lucide-react'
 import { FlexCardModal } from '../components/FlexCardModal'
+import { ActivityHeatmap } from '../components/ActivityHeatmap'
 import { supabase } from '../supabase'
+import { classifySkillTier, loadProofState } from '../lib/proofStore'
+import { SKILL_PRACTICED_PREFIX, SKILL_VERIFIED_MISSIONS } from '../data/roadmaps'
+import '../styles/salticorDesignSystem.css'
 
 type PublicProfile = {
   learner_id: string
@@ -28,6 +32,11 @@ export function PublicProfilePage() {
   const [err, setErr] = useState('')
   const [copied, setCopied] = useState(false)
   const [showFlex, setShowFlex] = useState(false)
+  const proof = loadProofState(cleanId)
+  const skillEntries = Object.keys(SKILL_VERIFIED_MISSIONS).map(skill => ({
+    skill,
+    tier: classifySkillTier(skill, proof, SKILL_VERIFIED_MISSIONS, SKILL_PRACTICED_PREFIX),
+  }))
 
   useEffect(() => {
     let alive = true
@@ -150,6 +159,37 @@ export function PublicProfilePage() {
                   </div>
                 )
               })}
+            </div>
+
+            {/* 3 Distinct Skill Tiers */}
+            <div style={{ display: 'grid', gap: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#e2e8f0' }}>Proof-of-Work Skill Tiers</span>
+                <div style={{ display: 'flex', gap: 5 }}>
+                  <span className="sd-badge">Registered</span>
+                  <span className="sd-badge sd-badge-violet">Practiced</span>
+                  <span className="sd-badge sd-badge-green">Verified</span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                {skillEntries.map(s => (
+                  <span
+                    key={s.skill}
+                    className={`sd-badge ${s.tier === 'verified' ? 'sd-badge-green' : s.tier === 'practiced' ? 'sd-badge-violet' : ''}`}
+                  >
+                    {s.skill} · {s.tier === 'verified' ? 'Verified' : s.tier === 'practiced' ? 'Practiced' : 'Registered'}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* 12-Week Activity Heatmap */}
+            <div style={{ padding: 14, background: '#14171d', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)', display: 'grid', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#a1a1aa' }}>
+                <span>Contribution Activity</span>
+                <span className="sd-num">{proof.verifiedMissions.length} Verified Missions · {proof.currentStreakDays}d streak</span>
+              </div>
+              <ActivityHeatmap activityMap={proof.dailyActivityMap} />
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
