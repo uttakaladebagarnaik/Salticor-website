@@ -146,6 +146,44 @@ export function PlacementPage() {
             </span>
           </Link>
 
+          <Link to="/duel" className="ps-card" style={{ padding: 18, textDecoration: 'none', color: '#f4f4f5', display: 'grid', gap: 8 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 14.5, fontWeight: 600 }}>
+              <Sparkles size={16} color="#fbbf24" /> 1v1 Live Speed Duels
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#a1a1aa', lineHeight: 1.55 }}>
+              Challenge a friend on 3 timed questions (Cyber, DSA, Python/C/SQL) via a shareable zero-DB link.
+            </p>
+            <span style={{ fontSize: 12, color: '#fde68a', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              Start Speed Duel <ArrowRight size={12} />
+            </span>
+          </Link>
+
+          <Link to="/scam-check" className="ps-card" style={{ padding: 18, textDecoration: 'none', color: '#f4f4f5', display: 'grid', gap: 8 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 14.5, fontWeight: 600 }}>
+              <ShieldCheck size={16} color="#38bdf8" /> Scam &amp; Phishing Check
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#a1a1aa', lineHeight: 1.55 }}>
+              Free on-device scanner for suspicious SMS, WhatsApp forwards, fake internship fee links &amp; phishing URLs.
+            </p>
+            <span style={{ fontSize: 12, color: '#7dd3fc', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              Check a Link <ArrowRight size={12} />
+            </span>
+          </Link>
+
+          {session?.learnerId && (
+            <Link to={`/u/${session.learnerId}`} className="ps-card" style={{ padding: 18, textDecoration: 'none', color: '#f4f4f5', display: 'grid', gap: 8 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 14.5, fontWeight: 600 }}>
+                <ExternalLink size={16} color="#6ee7b7" /> My Public Profile
+              </div>
+              <p style={{ margin: 0, fontSize: 12.5, color: '#a1a1aa', lineHeight: 1.55 }}>
+                Share your public proof-of-work bio link (`{session.learnerId}`) with recruiters &amp; classmates.
+              </p>
+              <span style={{ fontSize: 12, color: '#6ee7b7', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                My Public Profile →
+              </span>
+            </Link>
+          )}
+
           <Link to="/squad-quiz" className="ps-card" style={{ padding: 18, textDecoration: 'none', color: '#f4f4f5', display: 'grid', gap: 8 }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 14.5, fontWeight: 600 }}>
               <Sparkles size={16} color="#a78bfa" /> Club / Dept Quiz Builder

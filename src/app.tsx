@@ -33,6 +33,9 @@ const TerminalPage = lazy(() => import('./pages/TerminalPage').then(m => ({ defa
 const ProHubPage = lazy(() => import('./pages/ProHubPage').then(m => ({ default: m.ProHubPage })))
 const PlacementPage = lazy(() => import('./pages/PlacementPage').then(m => ({ default: m.PlacementPage })))
 const SquadQuizPage = lazy(() => import('./pages/SquadQuizPage').then(m => ({ default: m.SquadQuizPage })))
+const DuelPage = lazy(() => import('./pages/DuelPage').then(m => ({ default: m.DuelPage })))
+const ScamCheckPage = lazy(() => import('./pages/ScamCheckPage').then(m => ({ default: m.ScamCheckPage })))
+const PublicProfilePage = lazy(() => import('./pages/PublicProfilePage').then(m => ({ default: m.PublicProfilePage })))
 const PracticePage = lazy(() => import('./pages/PracticePage').then(m => ({ default: m.PracticePage })))
 const CtfPage = lazy(() => import('./pages/CtfPage').then(m => ({ default: m.CtfPage })))
 import { useAuth } from './auth'
@@ -118,6 +121,11 @@ function Header() {
             <div className="nav-popover">
               <Link to="/leadership">Leadership</Link>
               <Link to="/events">Events &amp; Workshops</Link>
+              <Link to="/duel">1v1 Speed Duels</Link>
+              <Link to="/scam-check">Scam &amp; Phishing Check</Link>
+              <Link to="/squad-quiz">Squad Quiz &amp; Event Kit</Link>
+              <Link to="/ctf">CTF Arena</Link>
+              <Link to="/terminal">Studio IDE</Link>
               <Link to="/verify">Verify Member ID</Link>
               <Link to="/verify-batch">Bulk Verify</Link>
               <Link to="/contact">Contact</Link>
@@ -214,6 +222,26 @@ function Header() {
             </Link>
             <Link to="/placement">
               Placement
+              <ArrowUpRight size={14} />
+            </Link>
+            <Link to="/duel">
+              Speed Duels
+              <ArrowUpRight size={14} />
+            </Link>
+            <Link to="/scam-check">
+              Scam Check
+              <ShieldCheck size={14} />
+            </Link>
+            <Link to="/squad-quiz">
+              Squad Quiz &amp; Event Kit
+              <ArrowUpRight size={14} />
+            </Link>
+            <Link to="/ctf">
+              CTF Arena
+              <ArrowUpRight size={14} />
+            </Link>
+            <Link to="/terminal">
+              Studio IDE
               <ArrowUpRight size={14} />
             </Link>
             <Link to="/pro" style={{ color: '#fda4af', fontWeight: 700 }}>
@@ -610,6 +638,137 @@ function Home() {
 
       <DailyCyberSprint />
 
+      <section className="cyber-section" style={{ paddingTop: 10, paddingBottom: 28 }}>
+        <div className="wrap">
+          <div style={{ maxWidth: 960, margin: '0 auto', display: 'grid', gap: 14 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5, color: '#fda4af', letterSpacing: 1.2 }}>
+                FREE STUDENT TOOLS · ₹0 FOREVER FOR LAUNCH
+              </span>
+              <Link to="/placement" className="text-button" style={{ fontSize: 12.5 }}>
+                View All Tools <ArrowRight size={13} />
+              </Link>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
+              <Link
+                to="/pro"
+                style={{
+                  padding: 18,
+                  borderRadius: 14,
+                  textDecoration: 'none',
+                  color: '#fff',
+                  background: 'linear-gradient(135deg, rgba(255,107,43,0.18), rgba(236,72,153,0.18), rgba(225,29,72,0.16))',
+                  border: '1px solid rgba(236,72,153,0.42)',
+                  display: 'grid',
+                  gap: 6,
+                }}
+              >
+                <strong style={{ fontSize: 15.5 }}>Career Hub Studio</strong>
+                <span style={{ fontSize: 12.5, color: '#e4e4e7', lineHeight: 1.5 }}>
+                  Voice HR Video Interview, PDF CV Reader, 4-Template ATS Resume &amp; GitHub Repo Audit.
+                </span>
+                <span style={{ fontSize: 12, color: '#fda4af', fontWeight: 700 }}>Open Career Hub →</span>
+              </Link>
+              <Link
+                to="/duel"
+                style={{
+                  padding: 18,
+                  borderRadius: 14,
+                  textDecoration: 'none',
+                  color: '#fff',
+                  background: '#0e1014',
+                  border: '1px solid rgba(251,191,36,0.34)',
+                  display: 'grid',
+                  gap: 6,
+                }}
+              >
+                <strong style={{ fontSize: 15.5 }}>1v1 Live Speed Duels</strong>
+                <span style={{ fontSize: 12.5, color: '#a1a1aa', lineHeight: 1.5 }}>
+                  Challenge a friend on 3 timed Cyber, DSA, or Python/C/SQL questions via shareable link.
+                </span>
+                <span style={{ fontSize: 12, color: '#fde68a', fontWeight: 700 }}>Start a Duel →</span>
+              </Link>
+              <Link
+                to="/scam-check"
+                style={{
+                  padding: 18,
+                  borderRadius: 14,
+                  textDecoration: 'none',
+                  color: '#fff',
+                  background: '#0e1014',
+                  border: '1px solid rgba(56,189,248,0.34)',
+                  display: 'grid',
+                  gap: 6,
+                }}
+              >
+                <strong style={{ fontSize: 15.5 }}>Scam &amp; Phishing Check</strong>
+                <span style={{ fontSize: 12.5, color: '#a1a1aa', lineHeight: 1.5 }}>
+                  On-device scanner for fake KYC SMS, job-fee scams &amp; suspicious links + 1930 guidance.
+                </span>
+                <span style={{ fontSize: 12, color: '#7dd3fc', fontWeight: 700 }}>Check a Link Free →</span>
+              </Link>
+              <Link
+                to="/squad-quiz"
+                style={{
+                  padding: 18,
+                  borderRadius: 14,
+                  textDecoration: 'none',
+                  color: '#fff',
+                  background: '#0e1014',
+                  border: '1px solid rgba(167,139,250,0.34)',
+                  display: 'grid',
+                  gap: 6,
+                }}
+              >
+                <strong style={{ fontSize: 15.5 }}>Squad Quiz &amp; Event Kit</strong>
+                <span style={{ fontSize: 12.5, color: '#a1a1aa', lineHeight: 1.5 }}>
+                  Zero-DB club quiz builder + 1080×1350 event poster &amp; Top-3 winner card PNG generator.
+                </span>
+                <span style={{ fontSize: 12, color: '#c4b5fd', fontWeight: 700 }}>Build Event Kit →</span>
+              </Link>
+              <Link
+                to="/ctf"
+                style={{
+                  padding: 18,
+                  borderRadius: 14,
+                  textDecoration: 'none',
+                  color: '#fff',
+                  background: '#0e1014',
+                  border: '1px solid rgba(16,185,129,0.34)',
+                  display: 'grid',
+                  gap: 6,
+                }}
+              >
+                <strong style={{ fontSize: 15.5 }}>CTF Arena (18 Labs)</strong>
+                <span style={{ fontSize: 12.5, color: '#a1a1aa', lineHeight: 1.5 }}>
+                  12 Core cyber missions + 6 Free Launch Pro Labs covering API, JWT, SQLi &amp; SOC triage.
+                </span>
+                <span style={{ fontSize: 12, color: '#6ee7b7', fontWeight: 700 }}>Enter CTF Arena →</span>
+              </Link>
+              <Link
+                to="/terminal"
+                style={{
+                  padding: 18,
+                  borderRadius: 14,
+                  textDecoration: 'none',
+                  color: '#fff',
+                  background: '#0e1014',
+                  border: '1px solid rgba(244,63,94,0.34)',
+                  display: 'grid',
+                  gap: 6,
+                }}
+              >
+                <strong style={{ fontSize: 15.5 }}>SALTICOR Studio IDE</strong>
+                <span style={{ fontSize: 12.5, color: '#a1a1aa', lineHeight: 1.5 }}>
+                  Lightweight browser IDE &amp; Linux terminal with Python/JS/C/Java runner &amp; local folder save.
+                </span>
+                <span style={{ fontSize: 12, color: '#fda4af', fontWeight: 700 }}>Open Studio →</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section className="cyber-section">
         <div className="wrap">
           <CyberReveal>
@@ -634,7 +793,8 @@ function Home() {
                     Know More <ArrowRight size={15} />
                   </ButtonLink>
                   <ButtonLink to="/leadership/uttakaladeba-garnaik" kind="outline">
-                    Explore Founder Profile <ArrowUpRight size={15} />\n                  </ButtonLink>
+                    Explore Founder Profile <ArrowUpRight size={15} />
+                  </ButtonLink>
                 </div>
               </div>
               <div className="about-hex-stage">
@@ -1888,6 +2048,9 @@ export default function App() {
         <Route path="/pro" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Career Hub…</div></div>}><ProHubPage /></Suspense>} />
         <Route path="/placement" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Placement Hub…</div></div>}><PlacementPage /></Suspense>} />
         <Route path="/squad-quiz" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Squad Quiz…</div></div>}><SquadQuizPage /></Suspense>} />
+        <Route path="/duel" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Speed Duel…</div></div>}><DuelPage /></Suspense>} />
+        <Route path="/scam-check" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Scam Check…</div></div>}><ScamCheckPage /></Suspense>} />
+        <Route path="/u/:learnerId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Profile…</div></div>}><PublicProfilePage /></Suspense>} />
         <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arena…</div></div>}><PracticePage /></Suspense>} />
         <Route path="/ctf" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading CTF arena…</div></div>}><CtfPage /></Suspense>} />
         <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />

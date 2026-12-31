@@ -45,6 +45,31 @@ const SPRINT_BANK: SprintQ[] = [
 ]
 
 const STORAGE_KEY = 'salticor_daily_sprint_v1'
+const STREAK_KEY = 'salticor_daily_streak_v1'
+
+type StreakState = { lastDate: string; count: number }
+
+function getYesterdayIstKey(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - 86400000))
+  } catch {
+    return new Date(Date.now() - 86400000).toISOString().slice(0, 10)
+  }
+}
+
+function loadStreak(): StreakState {
+  try {
+    const raw = localStorage.getItem(STREAK_KEY)
+    if (!raw) return { lastDate: '', count: 0 }
+    const p = JSON.parse(raw) as Partial<StreakState>
+    return {
+      lastDate: typeof p.lastDate === 'string' ? p.lastDate : '',
+      count: typeof p.count === 'number' && Number.isFinite(p.count) ? Math.max(0, Math.floor(p.count)) : 0,
+    }
+  } catch {
+    return { lastDate: '', count: 0 }
+  }
+}
 
 function getIstDateKey(): string {
   try {
@@ -94,6 +119,7 @@ export function DailyCyberSprint() {
   const dateKey = useMemo(getIstDateKey, [])
   const questions = useMemo(() => pickDailyQuestions(dateKey), [dateKey])
   const [saved, setSaved] = useState<SavedSprint | null>(() => loadToday(dateKey))
+  const [streak, setStreak] = useState<StreakState>(() => loadStreak())
   const [step, setStep] = useState(0)
   const [answers, setAnswers] = useState<number[]>([])
   const [picked, setPicked] = useState<number | null>(null)
@@ -120,6 +146,12 @@ export function DailyCyberSprint() {
       setSaved(record)
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(record))
+        const prev = loadStreak()
+        const yesterday = getYesterdayIstKey()
+        const nextCount = prev.lastDate === dateKey ? prev.count : prev.lastDate === yesterday ? prev.count + 1 : 1
+        const nextStreak: StreakState = { lastDate: dateKey, count: nextCount }
+        setStreak(nextStreak)
+        localStorage.setItem(STREAK_KEY, JSON.stringify(nextStreak))
       } catch {
         // Ignore storage quota errors
       }
@@ -161,6 +193,11 @@ export function DailyCyberSprint() {
               <span style={{ fontSize: 15, fontWeight: 700, color: '#f4f4f5' }}>Today&apos;s 3-Question Cyber Sprint</span>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5 }}>
+              {streak.count > 0 && (
+                <span style={{ padding: '3px 8px', borderRadius: 6, background: 'rgba(245,158,11,0.16)', border: '1px solid rgba(251,191,36,0.4)', color: '#fde68a', fontWeight: 700 }}>
+                  🔥 {streak.count}-Day Streak
+                </span>
+              )}
               <span style={{ padding: '3px 8px', borderRadius: 6, background: '#14171d', border: '1px solid rgba(255,255,255,0.09)', color: '#a1a1aa' }}>
                 {dateKey} IST
               </span>

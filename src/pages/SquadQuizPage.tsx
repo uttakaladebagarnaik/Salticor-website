@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Copy, Plus, RotateCcw, Share2, Trash2, XCircle } from 'lucide-react'
 import { FlexCardModal } from '../components/FlexCardModal'
+import { CampusEventKit } from '../components/CampusEventKit'
 import { readVerifiedLearner } from '../components/LearnerAccessGate'
 
 type QuizQuestion = {
@@ -492,6 +493,7 @@ export function SquadQuizPage() {
           </div>
         </div>
       )}
+      <CampusEventKit defaultSquad={squad} quizUrl={shareUrl} />
     </div>
   )
 }

@@ -1,0 +1,18 @@
+{
+  "name": "SALTICOR — The Cyber Spider",
+  "short_name": "SALTICOR",
+  "description": "Free student-led tech platform: Practice Arena, CTF, Studio IDE, Voice HR Interview, Resume Studio, Speed Duels & Scam Check.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#05080d",
+  "theme_color": "#e11d48",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/assets/visuals/emblem-hex.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

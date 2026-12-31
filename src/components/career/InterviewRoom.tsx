@@ -148,6 +148,7 @@ export function InterviewRoom({
   const [extractingPdf, setExtractingPdf] = useState(false)
   const [role, setRole] = useState('Full-Stack Developer')
   const [difficulty, setDifficulty] = useState('Fresher')
+  const [interviewLang, setInterviewLang] = useState<'en' | 'hinglish'>('en')
   const [learnerPhoto, setLearnerPhoto] = useState('')
 
   const [turns, setTurns] = useState<ChatTurn[]>([])
@@ -663,6 +664,7 @@ export function InterviewRoom({
           learner_id: learnerId,
           role,
           difficulty,
+          interview_lang: interviewLang,
           cv_text: cvText.slice(0, 4500),
           action,
           message: msg,
@@ -790,6 +792,13 @@ export function InterviewRoom({
               <option>Fresher</option>
               <option>Internship</option>
               <option>Entry SDE</option>
+            </select>
+          </label>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12.5, fontWeight: 700, color: 'var(--ch-muted)' }}>
+            Language Mode
+            <select className="ch-select" value={interviewLang} onChange={e => setInterviewLang(e.target.value === 'hinglish' ? 'hinglish' : 'en')}>
+              <option value="en">English</option>
+              <option value="hinglish">Hinglish → English</option>
             </select>
           </label>
         </div>

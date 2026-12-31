@@ -166,19 +166,26 @@ export function LeaderboardPage() {
         setLoading(false)
         return
       }
-      const { data, error } = await supabase.rpc('get_learner_leaderboard', {
-        p_limit: 50,
-        p_department: dept || null,
-      })
-      if (!alive) return
-      if (error) {
-        setErrorMsg(`Leaderboard unavailable: ${error.message}`)
+      try {
+        const { data, error } = await supabase.rpc('get_learner_leaderboard', {
+          p_limit: 50,
+          p_department: dept || null,
+        })
+        if (!alive) return
+        if (error) {
+          setErrorMsg(`Leaderboard unavailable: ${error.message}`)
+          setRows([])
+        } else {
+          setRows((data as LeaderboardEntry[]) ?? [])
+          setSubtrackFilter('')
+        }
+      } catch {
+        if (!alive) return
+        setErrorMsg('Network error loading leaderboard. Please refresh to retry.')
         setRows([])
-      } else {
-        setRows((data as LeaderboardEntry[]) ?? [])
-        setSubtrackFilter('')
+      } finally {
+        if (alive) setLoading(false)
       }
-      setLoading(false)
     }
     void run()
     return () => { alive = false }

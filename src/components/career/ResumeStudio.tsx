@@ -52,12 +52,24 @@ function emptyResume(name: string): ResumeData {
 export function ResumeStudio({
   learnerId,
   learnerName,
+  onPracticeRepo,
 }: {
   learnerId: string
   learnerName: string
+  onPracticeRepo?: (repoSummary: string) => void
 }) {
   const storageKey = `salticor_resume_v1_${learnerId}`
-  const [mode, setMode] = useState<'builder' | 'reviewer'>('builder')
+  const [mode, setMode] = useState<'builder' | 'reviewer' | 'repo'>('builder')
+  const [repoUrl, setRepoUrl] = useState('')
+  const [repoBusy, setRepoBusy] = useState(false)
+  const [repoErr, setRepoErr] = useState('')
+  const [repoAudit, setRepoAudit] = useState<{
+    repo: { full_name: string; description: string; language: string; stars: number }
+    score: number
+    findings: string[]
+    questions: string[]
+    interview_cv_summary: string
+  } | null>(null)
   const [data, setData] = useState<ResumeData>(() => emptyResume(learnerName))
   const [aiResult, setAiResult] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
@@ -169,6 +181,45 @@ export function ResumeStudio({
     }
   }
 
+  const runRepoAudit = async () => {
+    if (!repoUrl.trim() || repoBusy) return
+    setRepoBusy(true)
+    setRepoErr('')
+    setRepoAudit(null)
+    try {
+      const apiBase = getApiBase().replace(/\/+$/, '')
+      const res = await fetch(`${apiBase}/api/public/pro/audit-repo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ learner_id: learnerId, repo_url: repoUrl.trim() }),
+      })
+      const d = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+        repo?: { full_name: string; description: string; language: string; stars: number }
+        score?: number
+        findings?: string[]
+        questions?: string[]
+        interview_cv_summary?: string
+      }
+      if (!res.ok || !d.ok || !d.repo) {
+        setRepoErr(d.error || 'Could not audit that repository.')
+        return
+      }
+      setRepoAudit({
+        repo: d.repo,
+        score: Number(d.score ?? 0),
+        findings: d.findings ?? [],
+        questions: d.questions ?? [],
+        interview_cv_summary: d.interview_cv_summary ?? '',
+      })
+    } catch {
+      setRepoErr('Network error auditing GitHub repository.')
+    } finally {
+      setRepoBusy(false)
+    }
+  }
+
   const clearMyData = () => {
     const fresh = emptyResume(learnerName)
     setData(fresh)
@@ -197,6 +248,9 @@ export function ResumeStudio({
           <button type="button" className={`ch-tab${mode === 'reviewer' ? ' is-current' : ''}`} onClick={() => setMode('reviewer')}>
             AI Resume &amp; GitHub Reviewer
           </button>
+          <button type="button" className={`ch-tab${mode === 'repo' ? ' is-current' : ''}`} onClick={() => setMode('repo')}>
+            GitHub Repo Audit
+          </button>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <span className="ch-badge ch-badge-lock">
@@ -214,7 +268,73 @@ export function ResumeStudio({
         </div>
       )}
 
-      {mode === 'reviewer' ? (
+      {mode === 'repo' ? (
+        <div className="ch-card" style={{ display: 'grid', gap: 14 }}>
+          <div>
+            <h2 style={{ margin: '0 0 4px', fontSize: 19, fontWeight: 800 }}>GitHub Repo Code Roaster &amp; Security Audit</h2>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--ch-muted)' }}>
+              Enter any public GitHub URL to scan root hygiene, exposed `.env`/secret patterns, and get 3 custom interview questions.
+            </p>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <input
+              type="url"
+              className="ch-input ch-mono"
+              style={{ flex: '1 1 280px' }}
+              value={repoUrl}
+              onChange={e => setRepoUrl(e.target.value)}
+              placeholder="https://github.com/owner/repo"
+            />
+            <button type="button" className="ch-btn ch-btn-primary" disabled={repoBusy || !repoUrl.trim()} onClick={() => void runRepoAudit()}>
+              <Sparkles size={14} /> {repoBusy ? 'Scanning…' : 'Audit Repo'}
+            </button>
+          </div>
+          {repoErr && (
+            <div style={{ padding: '10px 12px', borderRadius: 10, background: '#fff1f2', color: '#be123c', border: '1px solid #fecdd3', fontSize: 13 }}>
+              {repoErr}
+            </div>
+          )}
+          {repoAudit && (
+            <div style={{ display: 'grid', gap: 14 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: 14, borderRadius: 12, background: '#fff7f4', border: '1px solid var(--ch-border-strong)' }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 16 }}>{repoAudit.repo.full_name}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--ch-muted)' }}>{repoAudit.repo.language} · ★ {repoAudit.repo.stars}</div>
+                </div>
+                <div style={{ fontSize: 22, fontWeight: 900, color: repoAudit.score >= 80 ? '#047857' : repoAudit.score >= 55 ? '#b45309' : '#be123c' }}>
+                  {repoAudit.score}/100
+                </div>
+              </div>
+              <div style={{ display: 'grid', gap: 6 }}>
+                <strong style={{ fontSize: 13 }}>Security &amp; Hygiene Findings</strong>
+                {repoAudit.findings.map((f, i) => (
+                  <div key={i} style={{ fontSize: 13, padding: '8px 11px', borderRadius: 9, background: '#ffffff', border: '1px solid rgba(24,24,27,0.1)' }}>
+                    • {f}
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: 'grid', gap: 6 }}>
+                <strong style={{ fontSize: 13 }}>3 Repo-Specific Interview Questions</strong>
+                {repoAudit.questions.map((q, i) => (
+                  <div key={i} style={{ fontSize: 13, padding: '8px 11px', borderRadius: 9, background: '#fff1f2', border: '1px solid #fecdd3' }}>
+                    {i + 1}. {q}
+                  </div>
+                ))}
+              </div>
+              {onPracticeRepo && (
+                <button
+                  type="button"
+                  className="ch-btn ch-btn-primary"
+                  style={{ width: 'fit-content' }}
+                  onClick={() => onPracticeRepo(repoAudit.interview_cv_summary)}
+                >
+                  Practice with Ananya Rao →
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ) : mode === 'reviewer' ? (
         <div className="ch-card" style={{ display: 'grid', gap: 14 }}>
           <div>
             <h2 style={{ margin: '0 0 4px', fontSize: 19, fontWeight: 800 }}>AI Resume &amp; GitHub Reviewer</h2>

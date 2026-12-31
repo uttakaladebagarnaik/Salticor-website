@@ -214,6 +214,7 @@ function CareerHubInner({ learnerId, learnerName }: { learnerId: string; learner
             <Link to="/terminal" className="ch-nav-pill">Studio</Link>
             <Link to="/leaderboard" className="ch-nav-pill">Leaderboard</Link>
             <Link to="/placement" className="ch-nav-pill">Placement</Link>
+            <Link to={`/u/${learnerId}`} className="ch-nav-pill">My Public Profile →</Link>
           </nav>
         </div>
       </header>
@@ -275,7 +276,18 @@ function CareerHubInner({ learnerId, learnerName }: { learnerId: string; learner
         ) : tab === 'interview' ? (
           <InterviewRoom learnerId={learnerId} learnerName={transcript?.full_name || learnerName} />
         ) : tab === 'review' ? (
-          <ResumeStudio learnerId={learnerId} learnerName={transcript?.full_name || learnerName} />
+          <ResumeStudio
+            learnerId={learnerId}
+            learnerName={transcript?.full_name || learnerName}
+            onPracticeRepo={summary => {
+              try {
+                localStorage.setItem(`salticor_cv_v1_${learnerId}`, JSON.stringify({ text: summary.slice(0, 6000), name: 'GitHub Repo Audit' }))
+              } catch {
+                // ignore
+              }
+              setTab('interview')
+            }}
+          />
         ) : tab === 'cheatsheets' ? (
           <div style={{ display: 'grid', gap: 16 }}>
             <div className="ch-card no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'center', padding: 14 }}>

@@ -180,31 +180,35 @@ export function LearnerAccessGate({
           textAlign: 'center',
         }}
       >
-        <div
-          style={{
-            justifySelf: 'center',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 7,
-            padding: '5px 12px',
-            background: 'rgba(229,57,53,0.16)',
-            border: '1px solid rgba(255,107,107,0.45)',
-            color: '#fecaca',
-            fontFamily: 'monospace',
-            fontSize: 11,
-            fontWeight: 700,
-            letterSpacing: 1.4,
-          }}
-        >
-          <LockKeyhole size={13} /> LEARNER-ONLY ARENA
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <Link to="/" style={{ fontFamily: 'monospace', fontSize: 11.5, color: '#94a8c4', textDecoration: 'none' }}>
+            ← Back to Home
+          </Link>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              padding: '5px 12px',
+              background: 'rgba(229,57,53,0.16)',
+              border: '1px solid rgba(255,107,107,0.45)',
+              color: '#fecaca',
+              fontFamily: 'monospace',
+              fontSize: 11,
+              fontWeight: 700,
+              letterSpacing: 1.4,
+            }}
+          >
+            <LockKeyhole size={13} /> LEARNER-ONLY WORKSPACE
+          </div>
         </div>
 
         <div style={{ display: 'grid', gap: 10 }}>
           <h1 style={{ margin: 0, fontSize: 'clamp(1.6rem, 4.5vw, 2.25rem)', letterSpacing: -0.5, lineHeight: 1.12 }}>
-            Unlock the 3D <span style={{ color: '#38bdf8' }}>Practice &amp; CTF OS</span>
+            Unlock Your <span style={{ color: '#38bdf8' }}>SALTICOR Workspace</span>
           </h1>
           <p style={{ margin: 0, color: '#9fb3ce', fontSize: 13.5, lineHeight: 1.6 }}>
-            8,688+ AI-Era DSA &amp; Topic Questions · 12 Weekly CTF Missions · AI Doubt Solver
+            8,688+ DSA &amp; Topic Questions · 18 CTF Labs · Studio IDE · Career Hub &amp; Voice HR Interview
           </p>
         </div>
 

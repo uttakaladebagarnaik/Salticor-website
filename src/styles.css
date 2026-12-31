@@ -416,11 +416,13 @@ select {
   top: var(--header-h);
   left: 0;
   right: 0;
-  background: rgba(5, 8, 15, 0.98);
-  border-bottom: 1px solid rgba(255, 31, 56, 0.25);
-  padding: 10px 22px 22px;
-  overflow: hidden;
-  backdrop-filter: blur(20px);
+  z-index: 90;
+  max-height: calc(100vh - var(--header-h));
+  overflow-y: auto;
+  background: #05080f;
+  border-bottom: 1px solid rgba(255, 31, 56, 0.35);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.85);
+  padding: 10px 22px 26px;
 }
 
 .mobile-nav a {

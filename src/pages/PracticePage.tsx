@@ -175,6 +175,14 @@ export function PracticePage() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [showFlex, setShowFlex] = useState(false)
   const [doubtInput, setDoubtInput] = useState('')
+  const [preferredLang, setPreferredLang] = useState<'en' | 'hinglish' | 'odia'>(() => {
+    try {
+      const saved = localStorage.getItem('salticor_lang_pref')
+      return saved === 'hinglish' || saved === 'odia' ? saved : 'en'
+    } catch {
+      return 'en'
+    }
+  })
   const [doubtBusy, setDoubtBusy] = useState(false)
   const [doubtMessages, setDoubtMessages] = useState<DoubtMessage[]>([])
 
@@ -431,6 +439,7 @@ export function PracticePage() {
           context_title: contextTitle,
           context_type: tab === 'scratchpad' ? 'dsa' : 'mcq',
           difficulty: contextDifficulty,
+          preferred_lang: preferredLang,
           question: contextQuestion,
           user_code: contextCode,
           user_doubt: q,
@@ -1026,8 +1035,30 @@ export function PracticePage() {
                 e.preventDefault()
                 void askDoubt(doubtInput)
               }}
-              style={{ padding: 12, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', gap: 8 }}
+              style={{ padding: 12, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'grid', gap: 8 }}
             >
+              <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                <span style={{ fontSize: 10.5, color: '#71717a', marginRight: 2 }}>Hint lang:</span>
+                {([['en', 'EN'], ['hinglish', 'Hinglish'], ['odia', 'Odia']] as const).map(([code, label]) => (
+                  <button
+                    key={code}
+                    type="button"
+                    className={`ps-btn ps-btn-sm ${preferredLang === code ? 'ps-btn-primary' : 'ps-btn-secondary'}`}
+                    style={{ height: 22, padding: '0 8px', fontSize: 10.5 }}
+                    onClick={() => {
+                      setPreferredLang(code)
+                      try {
+                        localStorage.setItem('salticor_lang_pref', code)
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
               <input
                 type="text"
                 className="ps-input"
@@ -1039,6 +1070,7 @@ export function PracticePage() {
               <button type="submit" className="ps-btn ps-btn-primary" disabled={doubtBusy || !doubtInput.trim()} aria-label="Send question">
                 <Send size={14} />
               </button>
+              </div>
             </form>
           </div>
         </div>

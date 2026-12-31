@@ -167,6 +167,18 @@ const STATIC_SEO: Record<string, SeoConfig> = {
     robots: 'index, follow',
     canonical: `${SITE_ORIGIN}/squad-quiz`,
   },
+  '/duel': {
+    title: '1v1 Live Speed Duels | SALTICOR',
+    description: 'Challenge friends to a timed 3-question Cyber, DSA, or Python/C/SQL battle.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/duel`,
+  },
+  '/scam-check': {
+    title: 'Scam & Phishing Link Check | SALTICOR',
+    description: 'Free on-device scam SMS, fake job offer, and phishing URL checker with 1930 cybercrime helpline guidance.',
+    robots: 'index, follow',
+    canonical: `${SITE_ORIGIN}/scam-check`,
+  },
 }
 
 const PRIVATE_PREFIXES = [
@@ -206,6 +218,15 @@ function resolveSeo(pathname: string): SeoConfig {
 
   if (STATIC_SEO[normalized]) {
     return STATIC_SEO[normalized]
+  }
+
+  if (normalized.startsWith('/u/')) {
+    return {
+      title: 'Public Proof-of-Work Profile | SALTICOR',
+      description: 'Verified learner XP, Practice Arena, and CTF proof-of-work profile at SALTICOR.',
+      robots: 'index, follow',
+      canonical: `${SITE_ORIGIN}${normalized}`,
+    }
   }
 
   if (normalized.startsWith('/members/') || normalized.startsWith('/portfolio/')) {
