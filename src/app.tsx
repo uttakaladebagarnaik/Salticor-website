@@ -49,6 +49,9 @@ const CtfPage = lazy(() => import('./pages/CtfPage').then(m => ({ default: m.Ctf
 const EventsPage = lazy(() => import('./pages/EventsPage').then(m => ({ default: m.EventsPage })))
 const LabsPage = lazy(() => import('./pages/LabsPage').then(m => ({ default: m.LabsPage })))
 const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage').then(m => ({ default: m.ClientPortalPage })))
+const CommunityPage = lazy(() => import('./pages/CommunityPage').then(m => ({ default: m.CommunityPage })))
+const AmbassadorsPage = lazy(() => import('./pages/AmbassadorsPage').then(m => ({ default: m.AmbassadorsPage })))
+const InnovationPage = lazy(() => import('./pages/InnovationPage').then(m => ({ default: m.InnovationPage })))
 import { useAuth } from './auth'
 import { configured, supabase } from './supabase'
 import { foundingMembers, type PublicMember } from './data/members'
@@ -2094,6 +2097,27 @@ export default function App() {
         <Route path="/client/projects/:projectId" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="project-detail" /></Suspense>} />
         <Route path="/client/quotations" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="quotations" /></Suspense>} />
         <Route path="/client/support" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="support" /></Suspense>} />
+        <Route path="/community" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading Community…</div></div>}><CommunityPage mode="home" /></Suspense>} />
+        <Route path="/community/feed" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="feed" /></Suspense>} />
+        <Route path="/community/explore" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="explore" /></Suspense>} />
+        <Route path="/community/groups" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="groups" /></Suspense>} />
+        <Route path="/community/groups/:groupSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="group-detail" /></Suspense>} />
+        <Route path="/community/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="projects" /></Suspense>} />
+        <Route path="/community/members" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="members" /></Suspense>} />
+        <Route path="/community/members/:memberId" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="member-detail" /></Suspense>} />
+        <Route path="/community/notifications" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="notifications" /></Suspense>} />
+        <Route path="/community/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="settings" /></Suspense>} />
+        <Route path="/ambassadors" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><AmbassadorsPage mode="home" /></Suspense>} />
+        <Route path="/ambassadors/apply" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><AmbassadorsPage mode="apply" /></Suspense>} />
+        <Route path="/ambassadors/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><AmbassadorsPage mode="dashboard" /></Suspense>} />
+        <Route path="/ambassadors/resources" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><AmbassadorsPage mode="resources" /></Suspense>} />
+        <Route path="/innovation" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="home" /></Suspense>} />
+        <Route path="/innovation/problems" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="problems" /></Suspense>} />
+        <Route path="/innovation/problems/:problemSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="problem-detail" /></Suspense>} />
+        <Route path="/innovation/ideas" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="ideas" /></Suspense>} />
+        <Route path="/innovation/submit-idea" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="submit-idea" /></Suspense>} />
+        <Route path="/innovation/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="projects" /></Suspense>} />
+        <Route path="/innovation/incubator" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="incubator" /></Suspense>} />
         <Route path="/join" element={<Join />} />
         <Route path="/invite" element={<InviteAcceptPage />} />
         <Route path="/verify" element={<VerifyPage />} />

@@ -302,6 +302,41 @@ function resolveSeo(pathname: string): SeoConfig {
     }
   }
 
+  if (normalized === '/community/settings' || normalized === '/community/notifications' || normalized === '/ambassadors/dashboard') {
+    return {
+      title: 'Community Workspace | SALTICOR',
+      description: 'Private community preferences, notifications, and campus ambassador workspace.',
+      robots: 'noindex, nofollow',
+    }
+  }
+
+  if (normalized === '/community' || normalized.startsWith('/community/')) {
+    return {
+      title: 'SALTICOR Community — Student & Developer Network',
+      description: 'Connect with student developers, join collaboration groups, and build real-world projects.',
+      robots: 'index, follow',
+      canonical: `${SITE_ORIGIN}${normalized}`,
+    }
+  }
+
+  if (normalized === '/ambassadors' || normalized.startsWith('/ambassadors/')) {
+    return {
+      title: 'Campus Ambassador Program | SALTICOR',
+      description: 'Lead responsible student technology initiatives and campus innovation with SALTICOR.',
+      robots: 'index, follow',
+      canonical: `${SITE_ORIGIN}${normalized}`,
+    }
+  }
+
+  if (normalized === '/innovation' || normalized.startsWith('/innovation/')) {
+    return {
+      title: 'Innovation Lab & Incubator | SALTICOR',
+      description: 'Real-world problem discovery, transparent idea evaluation, and student IP-safe product incubation.',
+      robots: 'index, follow',
+      canonical: `${SITE_ORIGIN}${normalized}`,
+    }
+  }
+
   return {
     title: 'Page Not Found | SALTICOR',
     description: 'The requested page could not be found on SALTICOR.',
