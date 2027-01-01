@@ -1,0 +1,288 @@
+/* ============================================================
+   SALTICOR EVENTS & CAMPUS CHAMPIONSHIP PLATFORM
+   Obsidian Black (#05080F/#0B101D) · Crimson (#E63946) · Cyan (#00D5FF)
+   ============================================================ */
+
+.ev-page {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse 65% 40% at 15% 0%, rgba(230, 57, 70, 0.14), transparent 65%),
+    radial-gradient(ellipse 60% 38% at 85% 4%, rgba(0, 213, 255, 0.12), transparent 62%),
+    #05080f;
+  color: #e2e8f0;
+  padding: 96px 16px 64px;
+  box-sizing: border-box;
+}
+
+.ev-container {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  gap: 20px;
+}
+
+.ev-hero {
+  padding: 28px 26px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #0b101d 0%, #101726 100%);
+  border: 1px solid #223047;
+  box-shadow: 0 20px 48px -26px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+}
+
+.ev-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(230, 57, 70, 0.14);
+  border: 1px solid rgba(230, 57, 70, 0.5);
+  color: #fda4af;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ev-h1 {
+  margin: 8px 0 6px;
+  font-size: clamp(1.55rem, 3.2vw, 2.3rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+.ev-lead {
+  margin: 0;
+  max-width: 680px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #94a3b8;
+}
+
+.ev-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ev-tab {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid #223047;
+  background: #0b101d;
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+.ev-tab:hover {
+  border-color: #00d5ff;
+  color: #ffffff;
+}
+.ev-tab.is-active {
+  background: linear-gradient(135deg, rgba(230, 57, 70, 0.2), rgba(0, 213, 255, 0.14));
+  border-color: rgba(0, 213, 255, 0.65);
+  color: #f8fafc;
+}
+
+.ev-card {
+  padding: 20px;
+  border-radius: 14px;
+  background: #0b101d;
+  border: 1px solid #223047;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  display: grid;
+  gap: 12px;
+}
+
+.ev-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+
+.ev-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+
+.ev-btn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  text-decoration: none;
+  border: 1px solid #223047;
+  transition: filter 140ms ease, border-color 140ms ease;
+}
+.ev-btn-primary {
+  background: linear-gradient(135deg, #e63946, #b91c2c);
+  border-color: rgba(255, 117, 130, 0.55);
+  color: #ffffff;
+}
+.ev-btn-primary:hover {
+  filter: brightness(1.08);
+}
+.ev-btn-cyan {
+  background: rgba(0, 213, 255, 0.14);
+  border-color: rgba(0, 213, 255, 0.6);
+  color: #a5f3fc;
+}
+.ev-btn-cyan:hover {
+  background: rgba(0, 213, 255, 0.24);
+  color: #ffffff;
+}
+.ev-btn-ghost {
+  background: #101726;
+  color: #e2e8f0;
+}
+.ev-btn-ghost:hover {
+  border-color: #00d5ff;
+  color: #ffffff;
+}
+.ev-btn-sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.ev-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #223047;
+  background: #070b14;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+.ev-badge.is-cyan {
+  background: rgba(0, 213, 255, 0.12);
+  border-color: rgba(0, 213, 255, 0.5);
+  color: #00d5ff;
+}
+.ev-badge.is-emerald {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #6ee7b7;
+}
+.ev-badge.is-amber {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fcd34d;
+}
+.ev-badge.is-crimson {
+  background: rgba(230, 57, 70, 0.15);
+  border-color: rgba(230, 57, 70, 0.55);
+  color: #fda4af;
+}
+
+.ev-input,
+.ev-select,
+.ev-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 9px;
+  border: 1px solid #223047;
+  background: #060a12;
+  color: #f8fafc;
+  font-size: 13px;
+  padding: 9px 12px;
+  outline: none;
+}
+.ev-input:focus,
+.ev-select:focus,
+.ev-textarea:focus {
+  border-color: #00d5ff;
+}
+.ev-textarea {
+  min-height: 84px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.ev-label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.ev-table-wrap {
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid #223047;
+}
+
+.ev-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.ev-table th,
+.ev-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #1b2638;
+  text-align: left;
+  white-space: nowrap;
+}
+.ev-table th {
+  background: #070b14;
+  color: #00d5ff;
+  font-weight: 700;
+}
+.ev-table tr:last-child td {
+  border-bottom: none;
+}
+
+.ev-empty {
+  padding: 36px 24px;
+  border-radius: 14px;
+  background: #080d18;
+  border: 1px dashed #334155;
+  text-align: center;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.ev-divider {
+  height: 1px;
+  background: #1b2638;
+  margin: 4px 0;
+}
+
+@media (max-width: 640px) {
+  .ev-page {
+    padding: 82px 12px 48px;
+  }
+  .ev-hero {
+    padding: 20px 16px;
+  }
+  .ev-card {
+    padding: 16px;
+  }
+}
