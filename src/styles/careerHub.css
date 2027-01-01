@@ -929,17 +929,20 @@
 }
 
 .ch-root .ch-tab.active,
-.ch-root [class*="tab"].active {
+.ch-root [class*="tab"].active,
+.ch-root .ch-quick-card.is-current {
   background: linear-gradient(135deg, #e63946 0%, #c62828 100%) !important;
   color: #ffffff !important;
   border-color: rgba(255, 107, 107, 0.55) !important;
 }
 
 .ch-root .ch-btn-ghost,
+.ch-root .ch-btn-secondary,
 .ch-root .ch-dropzone,
 .ch-root .ch-card,
 .ch-root .ch-panel,
-.ch-root .ch-upload-zone {
+.ch-root .ch-upload-zone,
+.ch-root .ch-quick-card {
   background: #0b101d !important;
   color: #f8fafc !important;
   border-color: #223047 !important;

@@ -10,6 +10,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
   const { user, role } = useAuth()
   const navigate = useNavigate()
   const [mode, setMode] = useState<'login' | 'forgot'>(initialMode)
+  const [portalChoice, setPortalChoice] = useState<'learner' | 'member' | 'client' | 'admin'>('member')
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -18,6 +19,14 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
   const [busy, setBusy] = useState(false)
 
   const apiBase = getApiBase()
+  const portalDestination =
+    portalChoice === 'learner'
+      ? '/dashboard'
+      : portalChoice === 'client'
+        ? '/client/dashboard'
+        : portalChoice === 'admin'
+          ? '/admin'
+          : '/portal'
 
   const missingFrontendVars = [
     !import.meta.env.VITE_SUPABASE_URL ? 'VITE_SUPABASE_URL' : null,
@@ -68,7 +77,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
           setError(sessErr.message)
           return
         }
-        navigate('/portal')
+        navigate(portalDestination)
         return
       }
 
@@ -82,7 +91,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
         password,
       })
       if (authError) setError(authError.message)
-      else navigate('/portal')
+      else navigate(portalDestination)
     } catch {
       setError('Could not reach the authentication service. Please try again.')
     } finally {
@@ -184,6 +193,34 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
 
         {mode === 'login' ? (
           <form onSubmit={handleLogin}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, marginBottom: 14 }}>
+              {(
+                [
+                  ['learner', 'Learner'],
+                  ['member', 'Member'],
+                  ['client', 'Client'],
+                  ['admin', 'Admin'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setPortalChoice(id)}
+                  style={{
+                    padding: '7px 6px',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    borderRadius: 8,
+                    cursor: 'pointer',
+                    border: portalChoice === id ? '1px solid #00d5ff' : '1px solid #223047',
+                    background: portalChoice === id ? 'rgba(0,213,255,0.14)' : '#070b14',
+                    color: portalChoice === id ? '#7dd3fc' : '#94a3b8',
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <label className="form-field">
               <span>Member ID (or Email)</span>
               <input

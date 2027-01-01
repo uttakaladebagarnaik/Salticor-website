@@ -3571,3 +3571,10 @@ select {
     animation: none !important;
   }
 }
+
+/* Compact mobile header safety: hide duplicate Login text button inside narrow header (still in drawer) */
+@media (max-width: 540px) {
+  .header-actions a[href="/login"] {
+    display: none !important;
+  }
+}

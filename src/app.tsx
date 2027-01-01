@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   Award,
   Calendar,
-  ChevronDown,
   Code2,
   Cpu,
   ExternalLink,
@@ -61,7 +60,7 @@ import { BootLoader, CyberReveal, ScrollProgressBar, TiltCard, WebParticlesCanva
 import { HangingSpider } from './components/HangingSpider'
 import { DailyCyberSprint } from './components/DailyCyberSprint'
 import { ExploreEcosystemSection } from './components/ExploreEcosystemSection'
-import { FEATURE_CATEGORIES, getFeaturesByCategory } from './data/featureRegistry'
+import { ExploreMegaMenu } from './components/ExploreMegaMenu'
 const ExplorePage = lazy(() => import('./pages/ExplorePage').then(m => ({ default: m.ExplorePage })))
 import { VerifyPage } from './pages/VerifyPage'
 import { InviteAcceptPage } from './pages/InviteAcceptPage'
@@ -119,30 +118,22 @@ function Header() {
           <NavLink to="/labs" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>Labs</NavLink>
           <NavLink to="/events" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>Events</NavLink>
           <NavLink to="/community" className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>Community</NavLink>
-          <div className="nav-more">
-            <button type="button" className="nav-link nav-more-button" aria-haspopup="menu">
-              Explore <ChevronDown size={13} />
-            </button>
-            <div className="nav-popover" style={{ minWidth: 240, maxHeight: '72vh', overflowY: 'auto' }}>
-              <Link to="/explore" style={{ color: '#7dd3fc', fontWeight: 700, borderBottom: '1px solid rgba(148,163,184,0.16)', paddingBottom: 8, marginBottom: 4 }}>
-                All Features Directory â†’
-              </Link>
-              {FEATURE_CATEGORIES.map(cat => (
-                <div key={cat.id} style={{ padding: '4px 0' }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.08em', color: '#94a3b8', padding: '4px 10px', textTransform: 'uppercase' }}>
-                    {cat.title}
-                  </div>
-                  {getFeaturesByCategory(cat.id)
-                    .filter(f => f.showInNav)
-                    .map(f => (
-                      <Link key={f.id} to={f.route}>{f.name}</Link>
-                    ))}
-                </div>
-              ))}
-            </div>
-          </div>
+          <ExploreMegaMenu />
         </nav>
-        <div className="header-actions">
+        <div className="header-actions" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <Link
+            className="button button-small"
+            to="/login"
+            style={{
+              background: '#0b101d',
+              color: '#e2e8f0',
+              border: '1px solid #223047',
+              whiteSpace: 'nowrap',
+              minHeight: 38,
+            }}
+          >
+            Login
+          </Link>
           <Link
             className="button button-small button-red"
             to="/join"
@@ -151,6 +142,7 @@ function Header() {
               border: '1px solid rgba(255,107,107,0.6)',
               boxShadow: '0 4px 16px rgba(229,57,53,0.34)',
               whiteSpace: 'nowrap',
+              minHeight: 38,
             }}
           >
             Join Now <ArrowRight size={14} />
@@ -233,7 +225,7 @@ function Footer() {
         </div>
       </div>
       <div className="footer-bottom">
-        <span>Â© {new Date().getFullYear()} SALTICOR Â· Bhubaneswar, Odisha</span>
+        <span>© {new Date().getFullYear()} SALTICOR · Bhubaneswar, Odisha</span>
         <span>FIVE MINDS. ONE WEB. ZERO LIMITS.</span>
       </div>
     </footer>
@@ -495,7 +487,7 @@ function Home() {
           >
             <div className="hero-hud-tag">
               <span>SALTICOR_V1.0</span>
-              <span>ORG :: TECHNOLOGY Â· BHUBANESWAR, IN</span>
+              <span>ORG :: TECHNOLOGY · BHUBANESWAR, IN</span>
             </div>
 
             <h1 className="hero-wordmark">
@@ -573,8 +565,8 @@ function Home() {
             </div>
           </div>
           <div className="hud-coords">
-            <div>20Â°17'46" N</div>
-            <div>85Â°49'28" E</div>
+            <div>20°17'46" N</div>
+            <div>85°49'28" E</div>
           </div>
         </div>
       </section>
@@ -593,7 +585,7 @@ function Home() {
                   About <span>SALTICOR</span>
                 </h2>
                 <p>
-                  SALTICOR â€” The Cyber Spider â€” is a student-led technology organization starting in Bhubaneswar, Odisha.
+                  SALTICOR — The Cyber Spider — is a student-led technology organization starting in Bhubaneswar, Odisha.
                   We bring ambitious minds across software engineering, artificial intelligence, cybersecurity and design
                   together to learn, build, research and solve real-world problems.
                 </p>
@@ -644,7 +636,7 @@ function Home() {
                 </div>
                 <h3>Our Mission</h3>
                 <p>
-                  To make hands-on technology learning open, collaborative and grounded in real projects â€” turning
+                  To make hands-on technology learning open, collaborative and grounded in real projects — turning
                   curiosity into durable skill and meaningful impact.
                 </p>
               </TiltCard>
@@ -659,7 +651,7 @@ function Home() {
             <SectionHead
               label="THE FOUR MINDS"
               title={<>THE FOUR <span>MINDS</span></>}
-              copy="One Web. Zero Limits. Explore each core memberâ€™s verified biography, technical focus and full portfolio."
+              copy="One Web. Zero Limits. Explore each core member’s verified biography, technical focus and full portfolio."
               action={
                 <ButtonLink to="/members" kind="outline">
                   Full Directory <ArrowRight size={15} />
@@ -727,7 +719,7 @@ function Home() {
                 <Eyebrow>LIVE PUBLISHING DESK</Eyebrow>
                 <h3>Real systems. Verified releases.</h3>
                 <p>
-                  Our project showcase is wired directly to the organizationâ€™s Supabase publishing desk with full tech
+                  Our project showcase is wired directly to the organization’s Supabase publishing desk with full tech
                   stacks, GitHub links, live demos, status tags and contributing member teams.
                 </p>
                 <div className="hero-actions" style={{ marginTop: 0 }}>
@@ -830,11 +822,11 @@ function About() {
             <span>A limitless web.</span>
           </>
         }
-        copy="SALTICOR â€” The Cyber Spider â€” is a student-led technology organization growing from Bhubaneswar, Odisha, built on a clear belief: ambitious engineering happens faster when disciplined minds build together."
+        copy="SALTICOR — The Cyber Spider — is a student-led technology organization growing from Bhubaneswar, Odisha, built on a clear belief: ambitious engineering happens faster when disciplined minds build together."
       />
       <div className="about-layout">
         <div className="about-quote">
-          <span className="quote-mark">â€œ</span>
+          <span className="quote-mark">“</span>
           <h2>
             Five minds.
             <br />
@@ -864,7 +856,7 @@ function About() {
             <div>
               <h3>How we work</h3>
               <p>
-                We learn together, build together and win together â€” favoring practical experimentation, clear
+                We learn together, build together and win together — favoring practical experimentation, clear
                 documentation, ethical technology and real-world utility over empty hype.
               </p>
             </div>
@@ -872,7 +864,7 @@ function About() {
           <div className="copy-block">
             <span className="copy-count">03</span>
             <div>
-              <h3>Where weâ€™re headed</h3>
+              <h3>Where we’re headed</h3>
               <p>
                 From a college-level founding team into a recognized university, national and eventually international
                 technology organization.
@@ -909,7 +901,7 @@ function Leadership() {
             <span>the first signal.</span>
           </>
         }
-        copy="Meet the leadership and founding members steering SALTICORâ€™s culture, technical standards and vision."
+        copy="Meet the leadership and founding members steering SALTICOR’s culture, technical standards and vision."
       />
       <div className="leader-feature">
         <div className="leader-portrait">
@@ -921,7 +913,7 @@ function Leadership() {
           <p className="leader-location">{founder.id}</p>
           <div className="leader-rule" />
           <p>{founder.tagline}</p>
-          {founder.philosophy && <blockquote className="member-philosophy">â€œ{founder.philosophy}â€</blockquote>}
+          {founder.philosophy && <blockquote className="member-philosophy">“{founder.philosophy}”</blockquote>}
           <div style={{ marginTop: 26 }}>
             <ButtonLink to="/leadership/uttakaladeba-garnaik" kind="red">
               Explore Founder Profile <ArrowUpRight size={15} />
@@ -933,7 +925,7 @@ function Leadership() {
       <SectionHead
         label="FOUNDING ROSTER"
         title={<>Four founding <span>members</span></>}
-        copy="Explore each founding memberâ€™s verified biography and areas of technical focus."
+        copy="Explore each founding member’s verified biography and areas of technical focus."
       />
       <div className="leadership-list">
         {foundingMembers.map((m, i) => (
@@ -982,7 +974,7 @@ function Members() {
   return (
     <div className="content-page wrap">
       <PageTitle
-        eyebrow={`Dynamic team directory Â· ${members.length} active profiles`}
+        eyebrow={`Dynamic team directory · ${members.length} active profiles`}
         title={
           <>
             People make
@@ -990,7 +982,7 @@ function Members() {
             <span>the web.</span>
           </>
         }
-        copy="Meet the real members building SALTICOR. Only supplied portraits and public details are displayed â€” private emails and credentials are never exposed."
+        copy="Meet the real members building SALTICOR. Only supplied portraits and public details are displayed — private emails and credentials are never exposed."
       />
       <div className="directory-tools">
         <label className="search-field">
@@ -1056,7 +1048,7 @@ function Members() {
 }
 
 function MemberProfile() {
-  return <Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolioâ€¦</div></div>}><MemberPortfolioPage /></Suspense>
+  return <Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolio…</div></div>}><MemberPortfolioPage /></Suspense>
 }
 
 function Departments() {
@@ -1077,7 +1069,7 @@ function Departments() {
   return (
     <div className="content-page wrap">
       <PageTitle
-        eyebrow="Departments Â· 09 core tracks"
+        eyebrow="Departments · 09 core tracks"
         title={
           <>
             Find your thread.
@@ -1085,7 +1077,7 @@ function Departments() {
             <span>Build your depth.</span>
           </>
         }
-        copy="SALTICORâ€™s departments give every member a place to specialize while collaborating freely across disciplines."
+        copy="SALTICOR’s departments give every member a place to specialize while collaborating freely across disciplines."
       />
       <div className="department-grid">
         {departmentsList.map(dept => {
@@ -1101,14 +1093,14 @@ function Departments() {
               <p>{dept.copy}</p>
               <span className="department-state">
                 <i />
-                {listing?.lead_name ? `Lead Â· ${listing.lead_name}` : 'Open for member leads'}
+                {listing?.lead_name ? `Lead · ${listing.lead_name}` : 'Open for member leads'}
               </span>
               {listing?.active_members.length ? (
                 <div className="department-members">
                   {listing.active_members.map(m => (
                     <span key={m.member_id}>
                       {m.name}
-                      {m.responsibility ? ` Â· ${m.responsibility}` : ''}
+                      {m.responsibility ? ` · ${m.responsibility}` : ''}
                     </span>
                   ))}
                 </div>
@@ -1205,7 +1197,7 @@ function ContentCollection({ kind }: { kind: 'projects' | 'achievements' | 'even
     <div className="content-page wrap">
       <PageTitle eyebrow={c.eyebrow} title={c.title} copy={c.copy} />
       {loading ? (
-        <div className="loading-state">Loading {kind}â€¦</div>
+        <div className="loading-state">Loading {kind}…</div>
       ) : items.length ? (
         <div className="collection-grid">
           {items.map((item, i) => {
@@ -1234,18 +1226,18 @@ function ContentCollection({ kind }: { kind: 'projects' | 'achievements' | 'even
                   </div>
                 )}
                 {kind === 'projects' && team.length > 0 && (
-                  <p className="collection-meta">Team Â· {team.map(t => t.full_name).join(', ')}</p>
+                  <p className="collection-meta">Team · {team.map(t => t.full_name).join(', ')}</p>
                 )}
                 {kind === 'events' && (
                   <p className="collection-meta">
                     {item.starts_at ? new Date(String(item.starts_at)).toLocaleString() : 'Date to be announced'}
-                    {item.location ? ` Â· ${String(item.location)}` : ''}
+                    {item.location ? ` · ${String(item.location)}` : ''}
                   </p>
                 )}
                 {kind === 'achievements' && (
                   <p className="collection-meta">
                     {item.category ? String(item.category) : 'Achievement'}
-                    {item.achievement_date ? ` Â· ${new Date(String(item.achievement_date)).toLocaleDateString()}` : ''}
+                    {item.achievement_date ? ` · ${new Date(String(item.achievement_date)).toLocaleDateString()}` : ''}
                   </p>
                 )}
                 <div className="collection-footer">
@@ -1462,9 +1454,9 @@ function Join() {
           }}
         >
           <div>
-            <Eyebrow>Welcome Â· Learner Onboarding</Eyebrow>
+            <Eyebrow>Welcome · Learner Onboarding</Eyebrow>
             <h2 style={{ margin: '6px 0 8px' }}>
-              Welcome to SALTICOR â€” The Cyber Spider, <span style={{ color: '#ff2e44' }}>{applicantFirstName}.</span>
+              Welcome to SALTICOR — The Cyber Spider, <span style={{ color: '#ff2e44' }}>{applicantFirstName}.</span>
             </h2>
             <p style={{ margin: 0, color: '#b9c9de' }}>
               Your application is saved and pending Founder review. You are starting as a <strong>Learner applicant</strong> (not a core team member). Complete your basic domain assessment below to prepare your profile.
@@ -1473,10 +1465,10 @@ function Join() {
 
           <div style={{ padding: 16, background: '#06080c', border: '1px solid rgba(200,214,232,0.16)', display: 'grid', gap: 6, fontSize: 13.5, color: '#d5e0ef' }}>
             <strong style={{ color: '#ff5d73', fontFamily: 'monospace', fontSize: 12 }}>FOCUS-MODE EXAM RULES</strong>
-            <div>â€¢ Fullscreen focus mode is required when the exam starts.</div>
-            <div>â€¢ Copy, cut, paste, right-click, and DevTools shortcuts are blocked.</div>
-            <div>â€¢ Tab switching or exiting fullscreen records a violation; max violations auto-submit.</div>
-            <div>â€¢ Server-side countdown timer Â· Score <strong>70%+</strong> to earn a Verified Learner Badge &amp; Certificate.</div>
+            <div>• Fullscreen focus mode is required when the exam starts.</div>
+            <div>• Copy, cut, paste, right-click, and DevTools shortcuts are blocked.</div>
+            <div>• Tab switching or exiting fullscreen records a violation; max violations auto-submit.</div>
+            <div>• Server-side countdown timer · Score <strong>70%+</strong> to earn a Verified Learner Badge &amp; Certificate.</div>
           </div>
 
           <div>
@@ -1607,10 +1599,10 @@ function Join() {
             <h2>Your interests</h2>
           </div>
           <div className="form-grid">
-            <Field label="Technical interests" name="interests" placeholder="Web, AI, Cybersecurityâ€¦" hint="Separate with commas" />
-            <Field label="Skills youâ€™re learning" name="skills" placeholder="Python, React, Figmaâ€¦" hint="Separate with commas" />
-            <Field label="GitHub URL" name="github" type="url" placeholder="https://github.com/â€¦" />
-            <Field label="LinkedIn URL" name="linkedin" type="url" placeholder="https://linkedin.com/in/â€¦" />
+            <Field label="Technical interests" name="interests" placeholder="Web, AI, Cybersecurity…" hint="Separate with commas" />
+            <Field label="Skills you’re learning" name="skills" placeholder="Python, React, Figma…" hint="Separate with commas" />
+            <Field label="GitHub URL" name="github" type="url" placeholder="https://github.com/…" />
+            <Field label="LinkedIn URL" name="linkedin" type="url" placeholder="https://linkedin.com/in/…" />
           </div>
           <label className="form-field motivation-field">
             <span>Why would you like to join SALTICOR?</span>
@@ -1632,7 +1624,7 @@ function Join() {
                   <button type="button" className="text-button" onClick={() => setPhotoDataUrl(null)}>Remove</button>
                 )}
               </div>
-              <small style={{ color: '#94a8c4' }}>Optional Â· Auto-compressed to 240Ã—240 (â‰¤35 KB). Saved only if you pass with 70%+.</small>
+              <small style={{ color: '#94a8c4' }}>Optional · Auto-compressed to 240×240 (≤35 KB). Saved only if you pass with 70%+.</small>
               {photoError && <small style={{ color: '#ff5d73' }}>{photoError}</small>}
             </div>
           </div>
@@ -1649,7 +1641,7 @@ function Join() {
             </div>
           )}
           <button disabled={busy} className="button button-red submit-button">
-            {busy ? 'Submittingâ€¦' : 'Submit Application'} <ArrowRight size={15} />
+            {busy ? 'Submitting…' : 'Submit Application'} <ArrowRight size={15} />
           </button>
           <p className="form-footnote">
             <LockKeyhole size={14} /> Your contact details are visible only to authorized administrators.
@@ -1739,7 +1731,7 @@ function Contact() {
           <div className="contact-line">
             <span>03 / SOCIAL</span>
             <b>
-              Organization channels <small><a href="https://www.instagram.com/salticor.official/" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Instagram size={13} /> @salticor.official</a> Â· LinkedIn (Coming Soon) Â· GitHub (Coming Soon)</small>
+              Organization channels <small><a href="https://www.instagram.com/salticor.official/" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Instagram size={13} /> @salticor.official</a> · LinkedIn (Coming Soon) · GitHub (Coming Soon)</small>
             </b>
             <span className="contact-pending">OFFICIAL</span>
           </div>
@@ -1762,7 +1754,7 @@ function DashboardGate({ admin = false }: { admin?: boolean }) {
   if (loading || (user && role === null)) {
     return (
       <div className="content-page wrap">
-        <div className="loading-state">Checking your accessâ€¦</div>
+        <div className="loading-state">Checking your access…</div>
       </div>
     )
   }
@@ -1806,14 +1798,14 @@ function DashboardGate({ admin = false }: { admin?: boolean }) {
       </div>
     )
   }
-  return <Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading workspaceâ€¦</div></div>}>{admin ? <AdminConsole /> : <MemberPortal />}</Suspense>
+  return <Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading workspace…</div></div>}>{admin ? <AdminConsole /> : <MemberPortal />}</Suspense>
 }
 
 function NotFound() {
   return (
     <div className="content-page wrap">
       <PageTitle
-        eyebrow="404 Â· Wrong thread"
+        eyebrow="404 · Wrong thread"
         title={
           <>
             Signal not found
@@ -1836,107 +1828,107 @@ export default function App() {
       <RouteSeo />
       <Routes>
         <Route path="/" element={<Home />} />
-        <Route path="/explore" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading directoryâ€¦</div></div>}><ExplorePage /></Suspense>} />
+        <Route path="/explore" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading directory…</div></div>}><ExplorePage /></Suspense>} />
         <Route path="/about" element={<About />} />
         <Route path="/leadership" element={<Leadership />} />
-        <Route path="/leadership/uttakaladeba-garnaik" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profileâ€¦</div></div>}><FounderProfilePage /></Suspense>} />
-        <Route path="/team/ashirbada-barik" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolioâ€¦</div></div>}><MemberPortfolioPage memberId="SLC-F003" /></Suspense>} />
-        <Route path="/team/pratyush-swain" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolioâ€¦</div></div>}><MemberPortfolioPage memberId="SLC-F004" /></Suspense>} />
-        <Route path="/team/tejasmita" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolioâ€¦</div></div>}><MemberPortfolioPage memberId="SLC-F002" /></Suspense>} />
+        <Route path="/leadership/uttakaladeba-garnaik" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
+        <Route path="/team/ashirbada-barik" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolio…</div></div>}><MemberPortfolioPage memberId="SLC-F003" /></Suspense>} />
+        <Route path="/team/pratyush-swain" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolio…</div></div>}><MemberPortfolioPage memberId="SLC-F004" /></Suspense>} />
+        <Route path="/team/tejasmita" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading portfolio…</div></div>}><MemberPortfolioPage memberId="SLC-F002" /></Suspense>} />
         <Route path="/members" element={<Members />} />
         <Route path="/members/:id" element={<MemberProfile />} />
         <Route path="/portfolio/:id" element={<MemberProfile />} />
         <Route path="/departments" element={<Departments />} />
         <Route path="/projects" element={<ContentCollection kind="projects" />} />
         <Route path="/achievements" element={<ContentCollection kind="achievements" />} />
-        <Route path="/events" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><EventsPage mode="home" /></Suspense>} />
-        <Route path="/events/admin" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><EventsPage mode="admin" /></Suspense>} />
-        <Route path="/events/certificates/:certCode" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><EventsPage mode="certificate" /></Suspense>} />
-        <Route path="/events/:eventSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><EventsPage mode="detail" /></Suspense>} />
-        <Route path="/events/:eventSlug/register" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><EventsPage mode="register" /></Suspense>} />
-        <Route path="/events/:eventSlug/leaderboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><EventsPage mode="leaderboard" /></Suspense>} />
-        <Route path="/events/:eventSlug/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><EventsPage mode="projects" /></Suspense>} />
-        <Route path="/labs" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading Labsâ€¦</div></div>}><LabsPage mode="home" /></Suspense>} />
-        <Route path="/labs/services" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><LabsPage mode="services" /></Suspense>} />
-        <Route path="/labs/services/:serviceSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><LabsPage mode="service-detail" /></Suspense>} />
-        <Route path="/labs/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><LabsPage mode="projects" /></Suspense>} />
-        <Route path="/labs/projects/:projectSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><LabsPage mode="project-detail" /></Suspense>} />
-        <Route path="/labs/contact" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><LabsPage mode="contact" /></Suspense>} />
-        <Route path="/labs/quote-request" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><LabsPage mode="quote" /></Suspense>} />
-        <Route path="/labs/workspace" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><LabsPage mode="workspace" /></Suspense>} />
-        <Route path="/client/login" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><ClientPortalPage mode="login" /></Suspense>} />
-        <Route path="/client/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><ClientPortalPage mode="dashboard" /></Suspense>} />
-        <Route path="/client/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><ClientPortalPage mode="projects" /></Suspense>} />
-        <Route path="/client/projects/:projectId" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><ClientPortalPage mode="project-detail" /></Suspense>} />
-        <Route path="/client/quotations" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><ClientPortalPage mode="quotations" /></Suspense>} />
-        <Route path="/client/support" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><ClientPortalPage mode="support" /></Suspense>} />
-        <Route path="/community" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading Communityâ€¦</div></div>}><CommunityPage mode="home" /></Suspense>} />
-        <Route path="/community/feed" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><CommunityPage mode="feed" /></Suspense>} />
-        <Route path="/community/explore" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><CommunityPage mode="explore" /></Suspense>} />
-        <Route path="/community/groups" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><CommunityPage mode="groups" /></Suspense>} />
-        <Route path="/community/groups/:groupSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><CommunityPage mode="group-detail" /></Suspense>} />
-        <Route path="/community/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><CommunityPage mode="projects" /></Suspense>} />
-        <Route path="/community/members" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><CommunityPage mode="members" /></Suspense>} />
-        <Route path="/community/members/:memberId" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><CommunityPage mode="member-detail" /></Suspense>} />
-        <Route path="/community/notifications" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><CommunityPage mode="notifications" /></Suspense>} />
-        <Route path="/community/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><CommunityPage mode="settings" /></Suspense>} />
-        <Route path="/ambassadors" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><AmbassadorsPage mode="home" /></Suspense>} />
-        <Route path="/ambassadors/apply" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><AmbassadorsPage mode="apply" /></Suspense>} />
-        <Route path="/ambassadors/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><AmbassadorsPage mode="dashboard" /></Suspense>} />
-        <Route path="/ambassadors/resources" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><AmbassadorsPage mode="resources" /></Suspense>} />
-        <Route path="/innovation" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><InnovationPage mode="home" /></Suspense>} />
-        <Route path="/innovation/problems" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><InnovationPage mode="problems" /></Suspense>} />
-        <Route path="/innovation/problems/:problemSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><InnovationPage mode="problem-detail" /></Suspense>} />
-        <Route path="/innovation/ideas" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><InnovationPage mode="ideas" /></Suspense>} />
-        <Route path="/innovation/submit-idea" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><InnovationPage mode="submit-idea" /></Suspense>} />
-        <Route path="/innovation/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><InnovationPage mode="projects" /></Suspense>} />
-        <Route path="/innovation/incubator" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><InnovationPage mode="incubator" /></Suspense>} />
+        <Route path="/events" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="home" /></Suspense>} />
+        <Route path="/events/admin" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="admin" /></Suspense>} />
+        <Route path="/events/certificates/:certCode" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="certificate" /></Suspense>} />
+        <Route path="/events/:eventSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="detail" /></Suspense>} />
+        <Route path="/events/:eventSlug/register" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="register" /></Suspense>} />
+        <Route path="/events/:eventSlug/leaderboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="leaderboard" /></Suspense>} />
+        <Route path="/events/:eventSlug/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="projects" /></Suspense>} />
+        <Route path="/labs" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading Labs…</div></div>}><LabsPage mode="home" /></Suspense>} />
+        <Route path="/labs/services" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="services" /></Suspense>} />
+        <Route path="/labs/services/:serviceSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="service-detail" /></Suspense>} />
+        <Route path="/labs/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="projects" /></Suspense>} />
+        <Route path="/labs/projects/:projectSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="project-detail" /></Suspense>} />
+        <Route path="/labs/contact" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="contact" /></Suspense>} />
+        <Route path="/labs/quote-request" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="quote" /></Suspense>} />
+        <Route path="/labs/workspace" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="workspace" /></Suspense>} />
+        <Route path="/client/login" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="login" /></Suspense>} />
+        <Route path="/client/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="dashboard" /></Suspense>} />
+        <Route path="/client/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="projects" /></Suspense>} />
+        <Route path="/client/projects/:projectId" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="project-detail" /></Suspense>} />
+        <Route path="/client/quotations" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="quotations" /></Suspense>} />
+        <Route path="/client/support" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="support" /></Suspense>} />
+        <Route path="/community" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading Community…</div></div>}><CommunityPage mode="home" /></Suspense>} />
+        <Route path="/community/feed" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="feed" /></Suspense>} />
+        <Route path="/community/explore" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="explore" /></Suspense>} />
+        <Route path="/community/groups" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="groups" /></Suspense>} />
+        <Route path="/community/groups/:groupSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="group-detail" /></Suspense>} />
+        <Route path="/community/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="projects" /></Suspense>} />
+        <Route path="/community/members" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="members" /></Suspense>} />
+        <Route path="/community/members/:memberId" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="member-detail" /></Suspense>} />
+        <Route path="/community/notifications" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="notifications" /></Suspense>} />
+        <Route path="/community/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><CommunityPage mode="settings" /></Suspense>} />
+        <Route path="/ambassadors" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><AmbassadorsPage mode="home" /></Suspense>} />
+        <Route path="/ambassadors/apply" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><AmbassadorsPage mode="apply" /></Suspense>} />
+        <Route path="/ambassadors/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><AmbassadorsPage mode="dashboard" /></Suspense>} />
+        <Route path="/ambassadors/resources" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><AmbassadorsPage mode="resources" /></Suspense>} />
+        <Route path="/innovation" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="home" /></Suspense>} />
+        <Route path="/innovation/problems" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="problems" /></Suspense>} />
+        <Route path="/innovation/problems/:problemSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="problem-detail" /></Suspense>} />
+        <Route path="/innovation/ideas" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="ideas" /></Suspense>} />
+        <Route path="/innovation/submit-idea" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="submit-idea" /></Suspense>} />
+        <Route path="/innovation/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="projects" /></Suspense>} />
+        <Route path="/innovation/incubator" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><InnovationPage mode="incubator" /></Suspense>} />
         <Route path="/join" element={<Join />} />
         <Route path="/invite" element={<InviteAcceptPage />} />
         <Route path="/verify" element={<VerifyPage />} />
         <Route path="/verify/:token" element={<VerifyPage />} />
-        <Route path="/verify-learner/:learnerId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading verificationâ€¦</div></div>}><VerifyLearnerPage /></Suspense>} />
-        <Route path="/learner-exam" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessmentâ€¦</div></div>}><LearnerExamPage /></Suspense>} />
-        <Route path="/leaderboard" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading leaderboardâ€¦</div></div>}><LeaderboardPage /></Suspense>} />
-        <Route path="/verify-batch" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading bulk verificationâ€¦</div></div>}><VerifyBatchPage /></Suspense>} />
-        <Route path="/terminal" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading virtual terminalâ€¦</div></div>}><TerminalPage /></Suspense>} />
+        <Route path="/verify-learner/:learnerId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading verification…</div></div>}><VerifyLearnerPage /></Suspense>} />
+        <Route path="/learner-exam" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
+        <Route path="/leaderboard" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading leaderboard…</div></div>}><LeaderboardPage /></Suspense>} />
+        <Route path="/verify-batch" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading bulk verification…</div></div>}><VerifyBatchPage /></Suspense>} />
+        <Route path="/terminal" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading virtual terminal…</div></div>}><TerminalPage /></Suspense>} />
         <Route path="/pricing" element={<div className="content-page wrap" style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', textAlign: 'center', gap: 16 }}><div><div className="eyebrow" style={{ justifyContent: 'center' }}>LAUNCH MONTH</div><h1 style={{ margin: '8px 0' }}>All SALTICOR tools are <span style={{ color: '#10b981' }}>100% free</span> during Launch Month</h1><p style={{ color: '#a1a1aa', maxWidth: 520, margin: '0 auto 20px' }}>Unlock Cheat-Sheet Packs, AI Mock Interviewer, Resume &amp; GitHub Reviewer, and your verified transcript free with your SLC-LRN-XXXX Learner ID.</p><Link to="/pro" className="button button-red">Open Career Hub <ArrowRight size={15} /></Link></div></div>} />
-        <Route path="/pro" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Career Hubâ€¦</div></div>}><ProHubPage /></Suspense>} />
-        <Route path="/placement" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Placement Hubâ€¦</div></div>}><PlacementPage /></Suspense>} />
-        <Route path="/squad-quiz" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Squad Quizâ€¦</div></div>}><SquadQuizPage /></Suspense>} />
-        <Route path="/duel" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Speed Duelâ€¦</div></div>}><DuelPage /></Suspense>} />
-        <Route path="/scam-check" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Scam Checkâ€¦</div></div>}><ScamCheckPage /></Suspense>} />
-        <Route path="/u/:learnerId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Profileâ€¦</div></div>}><PublicProfilePage /></Suspense>} />
-        <Route path="/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Dashboardâ€¦</div></div>}><DashboardPage /></Suspense>} />
-        <Route path="/roadmaps" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Roadmapsâ€¦</div></div>}><RoadmapsPage /></Suspense>} />
-        <Route path="/handbooks" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Handbooksâ€¦</div></div>}><HandbooksPage /></Suspense>} />
-        <Route path="/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Settingsâ€¦</div></div>}><SettingsPage /></Suspense>} />
-        <Route path="/learn" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Learning Hubâ€¦</div></div>}><LearnPage /></Suspense>} />
-        <Route path="/missions" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Skill Missionsâ€¦</div></div>}><MissionsPage /></Suspense>} />
-        <Route path="/error-doctor" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Error Doctorâ€¦</div></div>}><ErrorDoctorPage /></Suspense>} />
-        <Route path="/mistake-notebook" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Mistake Notebookâ€¦</div></div>}><MistakeNotebookPage /></Suspense>} />
-        <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arenaâ€¦</div></div>}><PracticePage /></Suspense>} />
-        <Route path="/ctf" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading CTF arenaâ€¦</div></div>}><CtfPage /></Suspense>} />
-        <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessmentâ€¦</div></div>}><LearnerExamPage /></Suspense>} />
+        <Route path="/pro" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Career Hub…</div></div>}><ProHubPage /></Suspense>} />
+        <Route path="/placement" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Placement Hub…</div></div>}><PlacementPage /></Suspense>} />
+        <Route path="/squad-quiz" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Squad Quiz…</div></div>}><SquadQuizPage /></Suspense>} />
+        <Route path="/duel" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Speed Duel…</div></div>}><DuelPage /></Suspense>} />
+        <Route path="/scam-check" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Scam Check…</div></div>}><ScamCheckPage /></Suspense>} />
+        <Route path="/u/:learnerId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Profile…</div></div>}><PublicProfilePage /></Suspense>} />
+        <Route path="/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Dashboard…</div></div>}><DashboardPage /></Suspense>} />
+        <Route path="/roadmaps" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Roadmaps…</div></div>}><RoadmapsPage /></Suspense>} />
+        <Route path="/handbooks" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Handbooks…</div></div>}><HandbooksPage /></Suspense>} />
+        <Route path="/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Settings…</div></div>}><SettingsPage /></Suspense>} />
+        <Route path="/learn" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Learning Hub…</div></div>}><LearnPage /></Suspense>} />
+        <Route path="/missions" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Skill Missions…</div></div>}><MissionsPage /></Suspense>} />
+        <Route path="/error-doctor" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Error Doctor…</div></div>}><ErrorDoctorPage /></Suspense>} />
+        <Route path="/mistake-notebook" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Mistake Notebook…</div></div>}><MistakeNotebookPage /></Suspense>} />
+        <Route path="/practice" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading practice arena…</div></div>}><PracticePage /></Suspense>} />
+        <Route path="/ctf" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading CTF arena…</div></div>}><CtfPage /></Suspense>} />
+        <Route path="/exam/:examId" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading assessment…</div></div>}><LearnerExamPage /></Suspense>} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/forgot-password" element={<LoginPage initialMode="forgot" />} />
         <Route path="/admin" element={<DashboardGate admin />} />
-        <Route path="/admin/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="overview" /></Suspense>} />
-        <Route path="/admin/organization" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="organization" /></Suspense>} />
-        <Route path="/admin/operations" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="organization" /></Suspense>} />
-        <Route path="/admin/finance" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="finance" /></Suspense>} />
-        <Route path="/admin/revenue" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="finance" /></Suspense>} />
-        <Route path="/admin/subscriptions" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="subscriptions" /></Suspense>} />
-        <Route path="/admin/team" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="team" /></Suspense>} />
-        <Route path="/admin/reports" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="ai_legal" /></Suspense>} />
-        <Route path="/admin/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="ai_legal" /></Suspense>} />
-        <Route path="/admin/launch-readiness" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loadingâ€¦</div></div>}><FounderCommandCenterPage initialTab="launch" /></Suspense>} />
-        <Route path="/founder" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profileâ€¦</div></div>}><FounderProfilePage /></Suspense>} />
-        <Route path="/founder/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profileâ€¦</div></div>}><FounderProfilePage /></Suspense>} />
-        <Route path="/founder/experience" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profileâ€¦</div></div>}><FounderProfilePage /></Suspense>} />
-        <Route path="/founder/contact" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profileâ€¦</div></div>}><FounderProfilePage /></Suspense>} />
+        <Route path="/admin/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="overview" /></Suspense>} />
+        <Route path="/admin/organization" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="organization" /></Suspense>} />
+        <Route path="/admin/operations" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="organization" /></Suspense>} />
+        <Route path="/admin/finance" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="finance" /></Suspense>} />
+        <Route path="/admin/revenue" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="finance" /></Suspense>} />
+        <Route path="/admin/subscriptions" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="subscriptions" /></Suspense>} />
+        <Route path="/admin/team" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="team" /></Suspense>} />
+        <Route path="/admin/reports" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="ai_legal" /></Suspense>} />
+        <Route path="/admin/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="ai_legal" /></Suspense>} />
+        <Route path="/admin/launch-readiness" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="launch" /></Suspense>} />
+        <Route path="/founder" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
+        <Route path="/founder/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
+        <Route path="/founder/experience" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
+        <Route path="/founder/contact" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
         <Route path="/portal" element={<DashboardGate />} />
         <Route path="/dashboard" element={<DashboardGate />} />
         <Route path="*" element={<NotFound />} />
