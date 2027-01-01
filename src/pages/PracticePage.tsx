@@ -581,7 +581,7 @@ export function PracticePage() {
             {/* Right Problem & Editor Pane */}
             <section className={`ps-workspace${mobilePane === 'list' ? ' is-hidden-mobile' : ''}`}>
               <div className="ps-workspace-scroll">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                <div className="ps-problem-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                   <div style={{ display: 'grid', gap: 8 }}>
                     <h1 style={{ margin: 0, fontSize: 'clamp(1.25rem, 2.5vw, 1.55rem)', fontWeight: 600, letterSpacing: -0.3 }}>
                       {selectedDsa.title}
@@ -601,9 +601,9 @@ export function PracticePage() {
                 <p style={{ margin: 0, fontSize: 14, lineHeight: 1.7, color: '#d4d4d8' }}>{selectedDsa.statement}</p>
 
                 <div style={{ display: 'grid', gap: 8 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: '#a1a1aa' }}>Examples</div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#00d5ff', letterSpacing: '0.04em', textTransform: 'uppercase' }}>Examples</div>
                   {selectedDsa.examples.map((ex, i) => (
-                    <div key={i} className="ps-nested ps-mono" style={{ fontSize: 13, display: 'grid', gap: 4 }}>
+                    <div key={i} className="ps-nested ps-example-card ps-mono" style={{ fontSize: 13, display: 'grid', gap: 4 }}>
                       <div><span style={{ color: '#71717a' }}>Input: </span><span style={{ color: '#f4f4f5' }}>{ex.input}</span></div>
                       <div><span style={{ color: '#71717a' }}>Output: </span><span style={{ color: '#6ee7b7' }}>{ex.output}</span></div>
                       <div style={{ color: '#a1a1aa', fontFamily: 'inherit', fontSize: 12.5, marginTop: 2 }}>{ex.explanation}</div>
@@ -612,12 +612,14 @@ export function PracticePage() {
                 </div>
 
                 <div style={{ display: 'grid', gap: 6 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: '#a1a1aa' }}>Constraints</div>
-                  <ul style={{ margin: 0, paddingLeft: 18, color: '#a1a1aa', fontSize: 13, lineHeight: 1.65 }}>
-                    {selectedDsa.constraints.map((c, i) => (
-                      <li key={i}>{c}</li>
-                    ))}
-                  </ul>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#fda4af', letterSpacing: '0.04em', textTransform: 'uppercase' }}>Constraints</div>
+                  <div className="ps-constraints-card">
+                    <ul style={{ margin: 0, paddingLeft: 18, color: '#cbd5e1', fontSize: 13, lineHeight: 1.65 }}>
+                      {selectedDsa.constraints.map((c, i) => (
+                        <li key={i}>{c}</li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
 
                 {/* Code Scratchpad Card */}
