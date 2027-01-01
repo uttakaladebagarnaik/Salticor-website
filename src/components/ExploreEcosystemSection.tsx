@@ -115,6 +115,23 @@ export function ExploreEcosystemSection() {
                     </li>
                   ))}
                 </ul>
+
+                <Link
+                  to={`/explore?category=${cat.id}`}
+                  style={{
+                    marginTop: 'auto',
+                    paddingTop: 6,
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    color: accent.badge,
+                    textDecoration: 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  View all in {cat.title} <ArrowRight size={12} />
+                </Link>
               </article>
             )
           })}

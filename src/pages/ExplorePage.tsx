@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Compass, Search } from 'lucide-react'
 import '../styles/eventsPlatform.css'
 import {
@@ -9,8 +9,21 @@ import {
 } from '../data/featureRegistry'
 
 export function ExplorePage() {
-  const [category, setCategory] = useState<'all' | FeatureCategoryId>('all')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawCat = searchParams.get('category') as FeatureCategoryId | null
+  const validCat = rawCat && FEATURE_CATEGORIES.some(c => c.id === rawCat) ? rawCat : 'all'
+  const [category, setCategory] = useState<'all' | FeatureCategoryId>(validCat)
   const [query, setQuery] = useState('')
+
+  useEffect(() => {
+    setCategory(validCat)
+  }, [validCat])
+
+  const selectCategory = (next: 'all' | FeatureCategoryId) => {
+    setCategory(next)
+    if (next === 'all') setSearchParams({})
+    else setSearchParams({ category: next })
+  }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -50,7 +63,7 @@ export function ExplorePage() {
             role="tab"
             aria-selected={category === 'all'}
             className={`ev-tab${category === 'all' ? ' active' : ''}`}
-            onClick={() => setCategory('all')}
+            onClick={() => selectCategory('all')}
           >
             All ({FEATURE_REGISTRY.length})
           </button>
@@ -61,7 +74,7 @@ export function ExplorePage() {
               role="tab"
               aria-selected={category === c.id}
               className={`ev-tab${category === c.id ? ' active' : ''}`}
-              onClick={() => setCategory(c.id)}
+              onClick={() => selectCategory(c.id)}
             >
               {c.title}
             </button>
