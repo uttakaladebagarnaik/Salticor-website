@@ -284,6 +284,24 @@ function resolveSeo(pathname: string): SeoConfig {
     }
   }
 
+  if (normalized === '/labs/workspace' || normalized.startsWith('/client')) {
+    return {
+      title: normalized.startsWith('/client') ? 'Client Portal | SALTICOR Labs' : 'Team Workspace | SALTICOR Labs',
+      description: 'Private workspace and client portal for SALTICOR Labs projects and quotations.',
+      robots: 'noindex, nofollow',
+    }
+  }
+
+  if (normalized === '/labs' || normalized.startsWith('/labs/')) {
+    return {
+      title: 'SALTICOR Labs — Software Development & Digital Solutions',
+      description:
+        'Student-led software engineering division building practical websites, applications, custom software, automation, and AI solutions.',
+      robots: 'index, follow',
+      canonical: `${SITE_ORIGIN}${normalized}`,
+    }
+  }
+
   return {
     title: 'Page Not Found | SALTICOR',
     description: 'The requested page could not be found on SALTICOR.',

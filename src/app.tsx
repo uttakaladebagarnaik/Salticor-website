@@ -47,6 +47,8 @@ const MistakeNotebookPage = lazy(() => import('./pages/MistakeNotebookPage').the
 const PracticePage = lazy(() => import('./pages/PracticePage').then(m => ({ default: m.PracticePage })))
 const CtfPage = lazy(() => import('./pages/CtfPage').then(m => ({ default: m.CtfPage })))
 const EventsPage = lazy(() => import('./pages/EventsPage').then(m => ({ default: m.EventsPage })))
+const LabsPage = lazy(() => import('./pages/LabsPage').then(m => ({ default: m.LabsPage })))
+const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage').then(m => ({ default: m.ClientPortalPage })))
 import { useAuth } from './auth'
 import { configured, supabase } from './supabase'
 import { foundingMembers, type PublicMember } from './data/members'
@@ -2078,6 +2080,20 @@ export default function App() {
         <Route path="/events/:eventSlug/register" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="register" /></Suspense>} />
         <Route path="/events/:eventSlug/leaderboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="leaderboard" /></Suspense>} />
         <Route path="/events/:eventSlug/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><EventsPage mode="projects" /></Suspense>} />
+        <Route path="/labs" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading Labs…</div></div>}><LabsPage mode="home" /></Suspense>} />
+        <Route path="/labs/services" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="services" /></Suspense>} />
+        <Route path="/labs/services/:serviceSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="service-detail" /></Suspense>} />
+        <Route path="/labs/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="projects" /></Suspense>} />
+        <Route path="/labs/projects/:projectSlug" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="project-detail" /></Suspense>} />
+        <Route path="/labs/contact" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="contact" /></Suspense>} />
+        <Route path="/labs/quote-request" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="quote" /></Suspense>} />
+        <Route path="/labs/workspace" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><LabsPage mode="workspace" /></Suspense>} />
+        <Route path="/client/login" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="login" /></Suspense>} />
+        <Route path="/client/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="dashboard" /></Suspense>} />
+        <Route path="/client/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="projects" /></Suspense>} />
+        <Route path="/client/projects/:projectId" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="project-detail" /></Suspense>} />
+        <Route path="/client/quotations" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="quotations" /></Suspense>} />
+        <Route path="/client/support" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><ClientPortalPage mode="support" /></Suspense>} />
         <Route path="/join" element={<Join />} />
         <Route path="/invite" element={<InviteAcceptPage />} />
         <Route path="/verify" element={<VerifyPage />} />
