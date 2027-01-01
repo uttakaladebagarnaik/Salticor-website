@@ -17,7 +17,6 @@ import {
   Terminal,
   Trash2,
   X,
-  XCircle,
 } from 'lucide-react'
 import { FlexCardModal } from '../components/FlexCardModal'
 import {
@@ -28,11 +27,12 @@ import {
   type PracticeDifficulty,
 } from '../data/practiceBank'
 import { ALL_DSA_PROBLEMS, ALL_TEST_SUITES } from '../data/problems'
+import { ALL_TOPIC_CHALLENGES, type TopicChallenge } from '../data/topicPractice'
+import { TopicPracticeArena } from '../components/TopicPracticeArena'
 import { executeProblemCode, type ArenaExecutionResult } from '../lib/practiceRunner'
 import { getApiBase } from '../lib/api'
 import { DsaShardBank, type DsaShardItem } from '../components/DsaShardBank'
 import { Practice3DShell } from '../components/Practice3DShell'
-import { AiTutorSolution } from '../components/AiTutorSolution'
 import { syncLocalXpToLeaderboard, type SyncStatus } from '../lib/xpSync'
 
 type MainTab = 'scratchpad' | 'dsa-bank' | 'topic'
@@ -197,20 +197,24 @@ export function PracticePage() {
   const [terminalTab, setTerminalTab] = useState<'output' | 'cases'>('output')
   const [lastErrorByProblem, setLastErrorByProblem] = useState<Record<string, string>>({})
 
-  // Topic Practice Pack State
+  // Topic Practice Pack State (kept for shared store compatibility)
   const [manifest, setManifest] = useState<PackManifest | null>(null)
   const [manifestErr, setManifestErr] = useState<string | null>(null)
   const [selectedPackSlug, setSelectedPackSlug] = useState('python')
   const [packItems, setPackItems] = useState<PackQuestion[]>([])
-  const [packLoading, setPackLoading] = useState(false)
-  const [packErr, setPackErr] = useState<string | null>(null)
+  const [, setPackLoading] = useState(false)
+  const [, setPackErr] = useState<string | null>(null)
   const [packPage, setPackPage] = useState(1)
   const packCacheRef = useRef<Record<string, PackQuestion[]>>({})
   const [selectedMcqId, setSelectedMcqId] = useState(CONCEPT_QUESTIONS[0]?.id ?? '')
-  const [mcqChoice, setMcqChoice] = useState<Record<string, number>>({})
 
   // AI Tutor Drawer
   const [shardDoubtOverride, setShardDoubtOverride] = useState<DsaShardItem | null>(null)
+  const [topicTutorOverride, setTopicTutorOverride] = useState<{
+    challenge: TopicChallenge
+    code: string
+    terminalError: string
+  } | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [showFlex, setShowFlex] = useState(false)
   const [doubtInput, setDoubtInput] = useState('')
@@ -322,7 +326,6 @@ export function PracticePage() {
 
   const dsaTopics = useMemo(() => ['All', ...Array.from(new Set(ALL_DSA_PROBLEMS.map(p => p.topic))).sort()], [])
   const currentMcqBank: PackQuestion[] = packItems.length > 0 ? packItems : CONCEPT_QUESTIONS
-  const mcqTopics = useMemo(() => ['All', ...Array.from(new Set(currentMcqBank.map(q => q.subtopic || q.topic))).sort()], [currentMcqBank])
 
   const filteredDsa = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -417,23 +420,10 @@ export function PracticePage() {
     })
   }
 
-  const answerMcq = (item: ConceptQuestion, idx: number) => {
-    if (mcqChoice[item.id] !== undefined) return
-    setMcqChoice(prev => ({ ...prev, [item.id]: idx }))
-    if (idx === item.correctIndex) {
-      setProgress(prev => {
-        if (prev.solvedMcq.includes(item.id) || prev.missedFirstTryIds.includes(item.id)) return prev
-        const s = bumpStreak(prev)
-        return { ...prev, solvedMcq: [...prev.solvedMcq, item.id], xp: prev.xp + item.xp, streak: s.streak, lastSolvedDay: s.lastSolvedDay }
-      })
-    } else {
-      markMissedFirstTry(item.id)
-    }
-  }
-
   const switchTab = (next: MainTab) => {
     setTab(next)
     setShardDoubtOverride(null)
+    setTopicTutorOverride(null)
     setTopicFilter('All')
     setSearch('')
   }
@@ -445,8 +435,6 @@ export function PracticePage() {
   const approachVisible = Boolean(showApproach[selectedDsa.id])
   const dsaSolved = progress.solvedDsa.includes(selectedDsa.id)
   const dsaSaved = progress.bookmarks.includes(selectedDsa.id)
-  const mcqPicked = mcqChoice[selectedMcq.id]
-  const mcqSolved = progress.solvedMcq.includes(selectedMcq.id)
   const latestTerminalError = lastErrorByProblem[selectedDsa.id] ?? ''
 
   const runArena = async (mode: 'run' | 'submit') => {
@@ -518,23 +506,46 @@ export function PracticePage() {
     setDoubtInput('')
     setDoubtBusy(true)
 
-    const contextTitle = shardDoubtOverride
+    const contextTitle = topicTutorOverride
+      ? `${topicTutorOverride.challenge.domain} · ${topicTutorOverride.challenge.title}`
+      : shardDoubtOverride
       ? `${shardDoubtOverride.tag} · ${shardDoubtOverride.subtopic}`
       : tab === 'scratchpad'
       ? selectedDsa.title
       : `${selectedMcq.topic} Question`
-    const contextDifficulty = shardDoubtOverride
+    const contextDifficulty = topicTutorOverride
+      ? topicTutorOverride.challenge.difficulty
+      : shardDoubtOverride
       ? shardDoubtOverride.difficulty
       : tab === 'scratchpad'
       ? selectedDsa.difficulty
       : selectedMcq.difficulty
-    const contextQuestion = shardDoubtOverride
+    const contextQuestion = topicTutorOverride
+      ? `${topicTutorOverride.challenge.scenario}\nDeliverable: ${topicTutorOverride.challenge.deliverable}`
+      : shardDoubtOverride
       ? shardDoubtOverride.question
       : tab === 'scratchpad'
       ? selectedDsa.statement
       : selectedMcq.question
-    const contextCode = shardDoubtOverride ? '' : tab === 'scratchpad' ? currentCode : ''
-    const contextError = shardDoubtOverride ? '' : tab === 'scratchpad' ? latestTerminalError : ''
+    const contextCode = topicTutorOverride
+      ? topicTutorOverride.code
+      : shardDoubtOverride
+      ? ''
+      : tab === 'scratchpad'
+      ? currentCode
+      : ''
+    const contextError = topicTutorOverride
+      ? topicTutorOverride.terminalError
+      : shardDoubtOverride
+      ? ''
+      : tab === 'scratchpad'
+      ? latestTerminalError
+      : ''
+    const activeLangLabel = topicTutorOverride
+      ? topicTutorOverride.challenge.tool
+      : tab === 'scratchpad'
+      ? lang
+      : undefined
 
     try {
       const apiBase = getApiBase().replace(/\/+$/, '')
@@ -543,24 +554,34 @@ export function PracticePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           context_title: contextTitle,
-          context_type: tab === 'scratchpad' ? 'dsa' : 'mcq',
+          context_type: tab === 'scratchpad' || topicTutorOverride ? 'dsa' : 'mcq',
           difficulty: contextDifficulty,
-          language: tab === 'scratchpad' ? lang : undefined,
+          language: activeLangLabel,
           preferred_lang: preferredLang,
           question: contextQuestion,
           user_code: contextCode,
           terminal_error: contextError || undefined,
-          user_doubt: contextError ? `${q}\n\n(Latest ${lang} terminal error:\n${contextError.slice(0, 400)})` : q,
+          user_doubt: contextError ? `${q}\n\n(Latest ${activeLangLabel ?? ''} terminal error:\n${contextError.slice(0, 400)})` : q,
         }),
       })
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; answer?: string }
       if (res.ok && data.ok && data.answer) {
         setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: data.answer ?? '', note: 'AI Tutor' }])
+      } else if (topicTutorOverride) {
+        const ch = topicTutorOverride.challenge
+        const errHint = contextError ? `\nLatest error:\n${contextError.slice(0, 260)}\n` : ''
+        setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: `${ch.title} (${ch.tool}):${errHint}\nHint 1: ${ch.hints[0]}\nHint 2: ${ch.hints[1]}`, note: 'Mentor hint' }])
       } else {
         setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: buildCuratedFallback(tab, selectedDsa, selectedMcq, q, lang, contextError), note: 'Mentor hint' }])
       }
     } catch {
-      setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: buildCuratedFallback(tab, selectedDsa, selectedMcq, q, lang, contextError), note: 'Mentor hint' }])
+      if (topicTutorOverride) {
+        const ch = topicTutorOverride.challenge
+        const errHint = contextError ? `\nLatest error:\n${contextError.slice(0, 260)}\n` : ''
+        setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: `${ch.title} (${ch.tool}):${errHint}\nHint 1: ${ch.hints[0]}\nHint 2: ${ch.hints[1]}`, note: 'Mentor hint' }])
+      } else {
+        setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: buildCuratedFallback(tab, selectedDsa, selectedMcq, q, lang, contextError), note: 'Mentor hint' }])
+      }
     } finally {
       setDoubtBusy(false)
     }
@@ -582,7 +603,7 @@ export function PracticePage() {
             AI-Era DSA <span className="ps-tab-count">5,100</span>
           </button>
           <button type="button" role="tab" aria-selected={tab === 'topic'} className={`ps-tab${tab === 'topic' ? ' is-selected' : ''}`} onClick={() => switchTab('topic')}>
-            Topic Practice <span className="ps-tab-count">{manifest ? manifest.grandTotal.toLocaleString() : '3,570'}</span>
+            Topic Practice <span className="ps-tab-count">{ALL_TOPIC_CHALLENGES.length}</span>
           </button>
         </div>
 
@@ -1109,213 +1130,33 @@ export function PracticePage() {
         />
       )}
 
-      {/* D. Tab 3: Topic Practice (3,570) */}
+      {/* D. Tab 3: Hands-On Multi-Domain Topic Practice (Non-MCQ) */}
       {tab === 'topic' && (
-        <div className="ps-container">
-          {manifest && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {manifest.topics.map(t => {
-                const picked = t.slug === selectedPackSlug
-                return (
-                  <button
-                    key={t.slug}
-                    type="button"
-                    onClick={() => {
-                      setSelectedPackSlug(t.slug)
-                      setTopicFilter('All')
-                    }}
-                    style={{
-                      height: 32,
-                      padding: '0 11px',
-                      borderRadius: 7,
-                      border: `1px solid ${picked ? 'rgba(225,29,72,0.55)' : 'rgba(255,255,255,0.08)'}`,
-                      background: picked ? 'rgba(225,29,72,0.12)' : '#0e1014',
-                      color: picked ? '#f4f4f5' : '#a1a1aa',
-                      fontSize: 12.5,
-                      fontWeight: picked ? 600 : 500,
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <span>{t.name}</span>
-                    <span className="ps-mono" style={{ fontSize: 11, color: '#71717a' }}>{t.total}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-
-          {(manifestErr || packErr) && (
-            <div className="ps-nested" style={{ color: '#fcd34d', fontSize: 13 }}>{packErr || manifestErr}</div>
-          )}
-
-          <div className="ps-card" style={{ padding: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 180 }}>
-              <Search size={14} color="#71717a" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
-              <input
-                type="text"
-                className="ps-input"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder="Search topic questions…"
-                style={{ width: '100%', boxSizing: 'border-box', paddingLeft: 32, paddingRight: 10 }}
-              />
-            </div>
-            <select className="ps-select" value={diffFilter} onChange={e => setDiffFilter(e.target.value as 'All' | PracticeDifficulty)}>
-              <option value="All">All Difficulty</option>
-              <option value="Beginner">Beginner</option>
-              <option value="Intermediate">Intermediate</option>
-              <option value="Advanced">Advanced</option>
-            </select>
-            <select className="ps-select" value={topicFilter} onChange={e => setTopicFilter(e.target.value)}>
-              {mcqTopics.map(t => (
-                <option key={t} value={t}>{t === 'All' ? 'All Subtopics' : t}</option>
-              ))}
-            </select>
-            <select className="ps-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value as StatusFilter)}>
-              <option value="All">All Status</option>
-              <option value="Solved">Solved</option>
-              <option value="Unsolved">Unsolved</option>
-              <option value="Saved">Bookmarked</option>
-            </select>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, alignItems: 'start' }}>
-            <div className="ps-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 680 }}>
-              <div style={{ padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#71717a' }}>
-                <span>{selectedPackSlug}</span>
-                <span className="ps-mono">{packLoading ? 'Loading…' : `${filteredMcq.length} matched`}</span>
-              </div>
-              <div style={{ overflowY: 'auto', flex: 1 }}>
-                {packLoading ? (
-                  <div style={{ padding: 28, textAlign: 'center', color: '#a1a1aa', fontSize: 13 }}>Loading topic pack…</div>
-                ) : pagedMcq.length === 0 ? (
-                  <div style={{ padding: 24, textAlign: 'center', color: '#71717a', fontSize: 13 }}>No matching questions.</div>
-                ) : (
-                  pagedMcq.map(item => {
-                    const isSel = item.id === selectedMcq.id
-                    const isSol = progress.solvedMcq.includes(item.id)
-                    const isMissed = progress.missedFirstTryIds.includes(item.id)
-                    const isSaved = progress.bookmarks.includes(item.id)
-                    return (
-                      <button key={item.id} type="button" onClick={() => setSelectedMcqId(item.id)} className={`ps-list-row${isSel ? ' is-selected' : ''}`}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                          <span style={{ fontSize: 13, fontWeight: 500, color: isSol ? '#6ee7b7' : '#f4f4f5', lineHeight: 1.4 }}>{item.question}</span>
-                          {isSaved && <Bookmark size={12} fill="#f59e0b" color="#f59e0b" style={{ flexShrink: 0, marginTop: 2 }} />}
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: '#71717a' }}>
-                          <span className={`ps-diff-dot ${diffClass(item.difficulty)}`} />
-                          <span>{item.difficulty}</span>
-                          <span>· {item.subtopic || item.topic}</span>
-                          {isMissed && !isSol && <span style={{ color: '#fcd34d' }}>· 0 XP</span>}
-                          <span className="ps-mono" style={{ marginLeft: 'auto' }}>{isSol ? '✓' : isMissed ? '0 XP' : `+${item.xp}`}</span>
-                        </div>
-                      </button>
-                    )
-                  })
-                )}
-              </div>
-
-              {!packLoading && totalPackPages > 1 && (
-                <div style={{ padding: '10px 14px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" disabled={safePackPage <= 1} onClick={() => setPackPage(p => Math.max(1, p - 1))}>
-                    Prev
-                  </button>
-                  <span className="ps-mono" style={{ fontSize: 12, color: '#a1a1aa' }}>{safePackPage} / {totalPackPages}</span>
-                  <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" disabled={safePackPage >= totalPackPages} onClick={() => setPackPage(p => Math.min(totalPackPages, p + 1))}>
-                    Next
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="ps-card" style={{ padding: 22, display: 'grid', gap: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span className={`ps-badge ${diffClass(selectedMcq.difficulty)}`}>{selectedMcq.difficulty}</span>
-                  <span className="ps-badge">{selectedMcq.subtopic || selectedMcq.topic}</span>
-                  <span className="ps-mono" style={{ fontSize: 12, color: '#71717a' }}>+{selectedMcq.xp} XP</span>
-                </div>
-                <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => toggleBookmark(selectedMcq.id)}>
-                  <Bookmark size={13} fill={progress.bookmarks.includes(selectedMcq.id) ? '#f59e0b' : 'none'} color={progress.bookmarks.includes(selectedMcq.id) ? '#f59e0b' : 'currentColor'} />
-                  {progress.bookmarks.includes(selectedMcq.id) ? 'Saved' : 'Save'}
-                </button>
-              </div>
-
-              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, lineHeight: 1.45, color: '#f4f4f5' }}>{selectedMcq.question}</h2>
-
-              <div style={{ display: 'grid', gap: 8 }}>
-                {selectedMcq.options.map((opt, idx) => {
-                  const answered = mcqPicked !== undefined
-                  const isCorrect = idx === selectedMcq.correctIndex
-                  const isPicked = idx === mcqPicked
-                  const cls = answered ? (isCorrect ? 'ps-mcq-opt is-correct' : isPicked ? 'ps-mcq-opt is-wrong' : 'ps-mcq-opt') : 'ps-mcq-opt'
-                  return (
-                    <button key={idx} type="button" disabled={answered} className={cls} onClick={() => answerMcq(selectedMcq, idx)}>
-                      <span>{opt}</span>
-                      {answered && isCorrect && <CheckCircle2 size={16} color="#10b981" />}
-                      {answered && isPicked && !isCorrect && <XCircle size={16} color="#e11d48" />}
-                    </button>
-                  )
-                })}
-              </div>
-
-              {mcqPicked !== undefined && (
-                <>
-                  <div className="ps-nested" style={{ display: 'grid', gap: 6 }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: mcqPicked === selectedMcq.correctIndex ? '#6ee7b7' : '#fda4af' }}>
-                      {mcqPicked === selectedMcq.correctIndex
-                        ? progress.missedFirstTryIds.includes(selectedMcq.id)
-                          ? 'Correct on retry · 0 XP (learning only)'
-                          : mcqSolved
-                          ? `Correct · +${selectedMcq.xp} XP recorded`
-                          : 'Correct!'
-                        : 'Incorrect — review explanation'}
-                    </div>
-                    <p style={{ margin: 0, fontSize: 13.5, color: '#d4d4d8', lineHeight: 1.6 }}>{selectedMcq.explanation}</p>
-                  </div>
-
-                  {mcqPicked !== selectedMcq.correctIndex && (
-                    <AiTutorSolution
-                      questionId={selectedMcq.id}
-                      selectedIndex={mcqPicked}
-                      question={selectedMcq.question}
-                      topic={selectedMcq.subtopic || selectedMcq.topic}
-                      difficulty={selectedMcq.difficulty}
-                      wrongOption={selectedMcq.options[mcqPicked] ?? ''}
-                      correctOption={selectedMcq.options[selectedMcq.correctIndex] ?? ''}
-                      explanation={selectedMcq.explanation}
-                    />
-                  )}
-                </>
-              )}
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {mcqPicked !== undefined && (
-                  <button
-                    type="button"
-                    className="ps-btn ps-btn-secondary"
-                    onClick={() =>
-                      setMcqChoice(prev => {
-                        const copy = { ...prev }
-                        delete copy[selectedMcq.id]
-                        return copy
-                      })
-                    }
-                  >
-                    <RotateCcw size={13} />
-                    {progress.missedFirstTryIds.includes(selectedMcq.id) ? 'Practice Retry (0 XP)' : 'Retry'}
-                  </button>
-                )}
-                <button type="button" className="ps-btn ps-btn-secondary" onClick={() => setDrawerOpen(true)}>
-                  <Sparkles size={14} color="#e11d48" /> Ask AI Tutor
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <TopicPracticeArena
+          solvedIds={progress.solvedDsa}
+          bookmarks={progress.bookmarks}
+          onAwardSolvedOnce={challenge => {
+            if (progress.solvedDsa.includes(challenge.id)) return false
+            setProgress(prev => {
+              if (prev.solvedDsa.includes(challenge.id)) return prev
+              const s = bumpStreak(prev)
+              return {
+                ...prev,
+                solvedDsa: [...prev.solvedDsa, challenge.id],
+                xp: prev.xp + challenge.xp,
+                streak: s.streak,
+                lastSolvedDay: s.lastSolvedDay,
+              }
+            })
+            return true
+          }}
+          onToggleBookmark={toggleBookmark}
+          onAskTutor={ctx => {
+            setShardDoubtOverride(null)
+            setTopicTutorOverride(ctx)
+            setDrawerOpen(true)
+          }}
+        />
       )}
 
       {/* Calm Slide-over AI Tutor Drawer */}
