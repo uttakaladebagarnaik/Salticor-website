@@ -70,7 +70,19 @@ function formatSavedTime(ts: number): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-export function ScratchpadWorkspace() {
+type ScratchpadWorkspaceProps = {
+  onOpenAi?: (ctx: {
+    filename: string
+    language: string
+    code: string
+    output: string
+    error: string
+    action?: 'explain' | 'debug'
+    onApplyCode: (nextCode: string) => void
+  }) => void
+}
+
+export function ScratchpadWorkspace({ onOpenAi }: ScratchpadWorkspaceProps = {}) {
   const initial = useMemo(() => loadScratchpadState(), [])
   const [state, setState] = useState<ScratchpadState>(initial.state)
   const [saveLabel, setSaveLabel] = useState(
@@ -1072,6 +1084,64 @@ export function ScratchpadWorkspace() {
                   onClick={() => void handleResetSqlDb()}
                 >
                   <Database size={13} /> <span className="sp-hide-sm">Reset DB</span>
+                </button>
+              )}
+
+              {onOpenAi && activeFile && (runStatus === 'error' || runStatus === 'timeout') && (
+                <button
+                  type="button"
+                  className="sp-btn-stop"
+                  title="Open AI Debug Doctor for the latest error"
+                  onClick={() => {
+                    const errText = outputEntries
+                      .filter(e => e.level === 'error')
+                      .map(e => e.text)
+                      .join('\n')
+                    const outText = outputEntries
+                      .filter(e => e.level === 'log' || e.level === 'warn')
+                      .map(e => e.text)
+                      .join('\n')
+                    onOpenAi({
+                      filename: activeFile.name,
+                      language: LANG_BY_ID[activeFile.language].label,
+                      code: activeFile.content,
+                      output: outText,
+                      error: errText,
+                      action: 'debug',
+                      onApplyCode: next => handleContentChange(next),
+                    })
+                  }}
+                >
+                  <Sparkles size={12} /> Debug with AI
+                </button>
+              )}
+              {onOpenAi && activeFile && (
+                <button
+                  type="button"
+                  className="sp-icon-btn is-accent"
+                  title="Open SALTICOR AI Developer Assistant"
+                  aria-label="Open AI Assistant"
+                  onClick={() => {
+                    const errText = outputEntries
+                      .filter(e => e.level === 'error')
+                      .map(e => e.text)
+                      .join('\n')
+                    const outText = outputEntries
+                      .filter(e => e.level === 'log' || e.level === 'warn')
+                      .map(e => e.text)
+                      .join('\n')
+                    onOpenAi({
+                      filename: activeFile.name,
+                      language: LANG_BY_ID[activeFile.language].label,
+                      code: activeFile.content,
+                      output: outText,
+                      error: errText,
+                      action: 'explain',
+                      onApplyCode: next => handleContentChange(next),
+                    })
+                  }}
+                >
+                  <Sparkles size={13} /> <span className="sp-hide-sm">AI</span>
                 </button>
               )}
 

@@ -1,6 +1,7 @@
 import { CheckCircle2, Clock, ShieldAlert, Trash2, XCircle } from 'lucide-react'
-import { ALL_TOPIC_CHALLENGES, TOPIC_DOMAINS } from '../data/topicPractice'
+import { ALL_TOPIC_CHALLENGES, TOPIC_DOMAINS, type TopicDomain } from '../data/topicPractice'
 import type { PracticeSubmissionRecord } from '../lib/practiceHistory'
+import { StudyPlannerPanel } from './StudyPlannerPanel'
 
 type PracticeProgressPanelProps = {
   solvedIds: string[]
@@ -9,6 +10,7 @@ type PracticeProgressPanelProps = {
   history: PracticeSubmissionRecord[]
   onClearHistory: () => void
   onOpenLab: () => void
+  onOpenAiChallengeGen: (domain: TopicDomain) => void
 }
 
 export function PracticeProgressPanel({
@@ -18,6 +20,7 @@ export function PracticeProgressPanel({
   history,
   onClearHistory,
   onOpenLab,
+  onOpenAiChallengeGen,
 }: PracticeProgressPanelProps) {
   const labCompleted = ALL_TOPIC_CHALLENGES.filter(c => solvedIds.includes(c.id))
   const uniqueAttempted = new Set(history.map(h => h.challengeId)).size
@@ -109,6 +112,14 @@ export function PracticeProgressPanel({
           </button>
         </div>
       </div>
+
+      {/* Learning Intelligence & Adaptive Study Planner */}
+      <StudyPlannerPanel
+        solvedIds={solvedIds}
+        history={history}
+        onOpenLab={onOpenLab}
+        onOpenAiChallengeGen={onOpenAiChallengeGen}
+      />
 
       {/* Submission History Table */}
       <div className="ps-card" style={{ overflow: 'hidden' }}>
