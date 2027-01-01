@@ -4,7 +4,9 @@ import {
   Check,
   ClipboardPaste,
   Copy,
+  Database,
   Download,
+  Eye,
   FileCode2,
   FilePlus2,
   FolderOpen,
@@ -15,12 +17,14 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
+  Play,
   Redo2,
   Replace,
   RotateCcw,
   Save,
   Search,
   Sparkles,
+  Square,
   Terminal,
   Trash2,
   Undo2,
@@ -29,6 +33,21 @@ import {
   X,
 } from 'lucide-react'
 import { ScratchpadEditor, type ScratchpadEditorHandle } from './ScratchpadEditor'
+import {
+  DEFAULT_JS_TIMEOUT_MS,
+  ScratchpadJsRunner,
+  type JsOutputEntry,
+} from './jsRunner'
+import {
+  DEFAULT_PY_TIMEOUT_MS,
+  ScratchpadPythonRunner,
+  type PythonRunStatus,
+} from './pythonRunner'
+import { DEFAULT_TS_TIMEOUT_MS, ScratchpadTsRunner } from './tsRunner'
+import { executeSqlQuery, resetSqlDatabase, type SqlQueryTable } from './sqlRunner'
+import { getRuntimeSpec } from './runtimeRegistry'
+import { WORKSPACE_TEMPLATES, type WorkspaceTemplateId } from './workspaceTemplates'
+import { PreviewPanel } from './PreviewPanel'
 import {
   createDefaultFile,
   createDefaultWorkspace,
@@ -44,7 +63,7 @@ import {
   type ScratchpadWorkspaceData,
 } from './scratchpadStore'
 
-type BottomTab = 'terminal' | 'output' | 'problems'
+type BottomTab = 'terminal' | 'output' | 'preview' | 'problems'
 
 function formatSavedTime(ts: number): string {
   const d = new Date(ts)
@@ -62,8 +81,8 @@ export function ScratchpadWorkspace() {
   const [explorerOpen, setExplorerOpen] = useState(true)
   const [mobileExplorerOpen, setMobileExplorerOpen] = useState(false)
   const [bottomOpen, setBottomOpen] = useState(true)
-  const [bottomTab, setBottomTab] = useState<BottomTab>('terminal')
-  const [bottomHeight, setBottomHeight] = useState(170)
+  const [bottomTab, setBottomTab] = useState<BottomTab>('output')
+  const [bottomHeight, setBottomHeight] = useState(215)
 
   const [minimapEnabled, setMinimapEnabled] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 900 : true,
@@ -71,6 +90,35 @@ export function ScratchpadWorkspace() {
   const [wordWrap, setWordWrap] = useState(false)
   const [copied, setCopied] = useState(false)
   const [cursor, setCursor] = useState({ line: 1, col: 1, selectionLen: 0 })
+
+  // Unified Multi-Language Runtime State
+  const runnerRef = useRef<ScratchpadJsRunner | null>(null)
+  const pyRunnerRef = useRef<ScratchpadPythonRunner | null>(null)
+  const tsRunnerRef = useRef<ScratchpadTsRunner | null>(null)
+  const activeEngineRef = useRef<'javascript' | 'typescript' | 'python' | null>(null)
+  const [runStatus, setRunStatus] = useState<PythonRunStatus>('idle')
+  const [runSummary, setRunSummary] = useState('')
+  const [outputEntries, setOutputEntries] = useState<JsOutputEntry[]>([])
+  const [sqlTables, setSqlTables] = useState<SqlQueryTable[]>([])
+  const [sqlSchema, setSqlSchema] = useState<string[]>([])
+
+  if (!runnerRef.current) {
+    runnerRef.current = new ScratchpadJsRunner()
+  }
+  if (!pyRunnerRef.current) {
+    pyRunnerRef.current = new ScratchpadPythonRunner()
+  }
+  if (!tsRunnerRef.current) {
+    tsRunnerRef.current = new ScratchpadTsRunner()
+  }
+
+  useEffect(() => {
+    return () => {
+      runnerRef.current?.stop()
+      pyRunnerRef.current?.dispose()
+      tsRunnerRef.current?.dispose()
+    }
+  }, [])
 
   // Inline create/rename controls
   const [newFileOpen, setNewFileOpen] = useState(false)
@@ -139,6 +187,214 @@ export function ScratchpadWorkspace() {
     showNotice('Draft saved locally')
   }
 
+  const runtimeSpec = getRuntimeSpec(activeFile?.language ?? 'plaintext')
+  const canRunActive = Boolean(activeFile && runtimeSpec.canRun)
+  const canPreviewActive = Boolean(activeFile && runtimeSpec.canPreview)
+  const isRunning = runStatus === 'running' || runStatus === 'loading'
+  const runDisabledReason = !activeFile
+    ? 'Open a file to run'
+    : canRunActive
+    ? `Run with ${runtimeSpec.runtimeLabel} (Ctrl+Enter)`
+    : runtimeSpec.note
+
+  const stampNow = () =>
+    new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+  const handleApplyTemplate = (templateId: string) => {
+    const tpl = WORKSPACE_TEMPLATES.find(t => t.id === (templateId as WorkspaceTemplateId))
+    if (!tpl) return
+    const ws = tpl.build()
+    setState(prev => ({
+      ...prev,
+      workspaces: [...prev.workspaces, ws],
+      activeWorkspaceId: ws.id,
+    }))
+    setSqlTables([])
+    setOutputEntries([])
+    setRunStatus('idle')
+    setRunSummary('')
+    if (tpl.id === 'web' || tpl.id === 'data') {
+      setBottomOpen(true)
+      setBottomTab(tpl.id === 'web' ? 'preview' : 'output')
+    }
+    showNotice(`Created "${tpl.label}" workspace`)
+  }
+
+  const handleResetSqlDb = async () => {
+    setBottomOpen(true)
+    setBottomTab('output')
+    setRunStatus('loading')
+    try {
+      const tables = await resetSqlDatabase()
+      setSqlSchema(tables)
+      setSqlTables([])
+      setRunStatus('completed')
+      setRunSummary('SQLite (WASM) database reset to seed tables.')
+      setOutputEntries([
+        { id: `sqlrst-${Date.now()}`, level: 'system', text: `Database reset. Seeded tables: ${tables.join(', ')}`, timestamp: stampNow() },
+      ])
+      showNotice('SQLite database reset')
+    } catch (err) {
+      setRunStatus('error')
+      setOutputEntries([
+        { id: `sqlerr-${Date.now()}`, level: 'error', text: err instanceof Error ? err.message : String(err), timestamp: stampNow() },
+      ])
+    }
+  }
+
+  const handleRunCode = () => {
+    if (!activeFile) return
+    setBottomOpen(true)
+
+    if (!canRunActive) {
+      setBottomTab(canPreviewActive ? 'preview' : 'output')
+      if (!canPreviewActive) {
+        setRunStatus('idle')
+        setRunSummary(runtimeSpec.note)
+        setOutputEntries([{ id: `sys-${Date.now()}`, level: 'warn', text: `${runtimeSpec.runtimeLabel}: ${runtimeSpec.note}`, timestamp: stampNow() }])
+      }
+      return
+    }
+
+    setBottomTab('output')
+    setSqlTables([])
+
+    // JSON Validator
+    if (activeFile.language === 'json') {
+      try {
+        const parsed = JSON.parse(activeFile.content) as unknown
+        const keys = parsed && typeof parsed === 'object' ? Object.keys(parsed as object).length : 0
+        setRunStatus('completed')
+        setRunSummary('Valid JSON.')
+        setOutputEntries([{ id: `json-${Date.now()}`, level: 'system', text: `✓ Valid JSON (${Array.isArray(parsed) ? `${parsed.length} items` : `${keys} top-level key(s)`}).`, timestamp: stampNow() }])
+      } catch (err) {
+        setRunStatus('error')
+        setRunSummary('Invalid JSON.')
+        setOutputEntries([{ id: `jsonerr-${Date.now()}`, level: 'error', text: `JSONSyntaxError: ${err instanceof Error ? err.message : String(err)}`, timestamp: stampNow() }])
+      }
+      return
+    }
+
+    // SQL (SQLite WASM via sql.js)
+    if (activeFile.language === 'sql') {
+      setRunStatus('loading')
+      setRunSummary('Running query in SQLite (sql.js WASM)…')
+      setOutputEntries([{ id: `sql-${Date.now()}`, level: 'system', text: `▶ Executing ${activeFile.name} on SQLite (WASM)…`, timestamp: stampNow() }])
+      void executeSqlQuery(activeFile.content).then(res => {
+        setSqlSchema(res.schemaTables)
+        setSqlTables(res.tables)
+        if (!res.ok) {
+          setRunStatus('error')
+          setRunSummary(`SQL failed in ${res.durationMs} ms.`)
+          setOutputEntries(prev => [...prev, { id: `sqlerr-${Date.now()}`, level: 'error', text: res.error ?? 'SQL error', timestamp: stampNow() }])
+        } else {
+          setRunStatus('completed')
+          setRunSummary(res.message)
+          setOutputEntries(prev => [...prev, { id: `sqlok-${Date.now()}`, level: 'system', text: `✓ ${res.message}`, timestamp: stampNow() }])
+        }
+      })
+      return
+    }
+
+    // TypeScript (CDN TS compiler -> Worker)
+    if (activeFile.language === 'typescript') {
+      activeEngineRef.current = 'typescript'
+      setRunStatus('loading')
+      setRunSummary(`Preparing TypeScript compiler (timeout ${(DEFAULT_TS_TIMEOUT_MS / 1000).toFixed(0)}s)…`)
+      setOutputEntries([{ id: `start-${Date.now()}`, level: 'system', text: `▶ Transpiling & running ${activeFile.name} in isolated Worker…`, timestamp: stampNow() }])
+      tsRunnerRef.current?.run(
+        activeFile.content,
+        {
+          onStatus: (st, message) => {
+            setRunStatus(st)
+            if (message) setRunSummary(message)
+          },
+          onEntry: entry => setOutputEntries(prev => [...prev, entry]),
+          onFinish: (status, _ms, summary) => {
+            activeEngineRef.current = null
+            setRunStatus(status)
+            setRunSummary(summary)
+            setOutputEntries(prev => [...prev, { id: `end-${Date.now()}`, level: status === 'completed' ? 'system' : 'error', text: status === 'completed' ? `✓ ${summary}` : `■ ${summary}`, timestamp: stampNow() }])
+          },
+        },
+        DEFAULT_TS_TIMEOUT_MS,
+      )
+      return
+    }
+
+    // Python (Pyodide WASM Worker)
+    if (activeFile.language === 'python') {
+      activeEngineRef.current = 'python'
+      setRunStatus('loading')
+      setRunSummary(`Preparing Python runtime (timeout ${(DEFAULT_PY_TIMEOUT_MS / 1000).toFixed(0)}s)…`)
+      setOutputEntries([{ id: `start-${Date.now()}`, level: 'system', text: `▶ Running ${activeFile.name} with Pyodide (WebAssembly Worker)…`, timestamp: stampNow() }])
+      pyRunnerRef.current?.run(
+        activeFile.content,
+        {
+          onStatus: (st, message) => {
+            setRunStatus(st)
+            if (message) setRunSummary(message)
+          },
+          onEntry: entry => setOutputEntries(prev => [...prev, entry]),
+          onFinish: (status, _ms, summary) => {
+            activeEngineRef.current = null
+            setRunStatus(status)
+            setRunSummary(summary)
+            setOutputEntries(prev => [...prev, { id: `end-${Date.now()}`, level: status === 'completed' ? 'system' : 'error', text: status === 'completed' ? `✓ ${summary}` : `■ ${summary}`, timestamp: stampNow() }])
+          },
+        },
+        DEFAULT_PY_TIMEOUT_MS,
+      )
+      return
+    }
+
+    // JavaScript (Dedicated Web Worker)
+    activeEngineRef.current = 'javascript'
+    setRunStatus('running')
+    setRunSummary(`Running ${activeFile.name} (timeout ${(DEFAULT_JS_TIMEOUT_MS / 1000).toFixed(0)}s)…`)
+    setOutputEntries([{ id: `start-${Date.now()}`, level: 'system', text: `▶ Running ${activeFile.name} in isolated Web Worker…`, timestamp: stampNow() }])
+
+    runnerRef.current?.run(
+      activeFile.content,
+      {
+        onEntry: entry => setOutputEntries(prev => [...prev, entry]),
+        onFinish: (status, _ms, summary) => {
+          activeEngineRef.current = null
+          setRunStatus(status)
+          setRunSummary(summary)
+          setOutputEntries(prev => [...prev, { id: `end-${Date.now()}`, level: status === 'completed' ? 'system' : 'error', text: status === 'completed' ? `✓ ${summary}` : `■ ${summary}`, timestamp: stampNow() }])
+        },
+      },
+      DEFAULT_JS_TIMEOUT_MS,
+    )
+  }
+
+  const handleStopCode = () => {
+    const onStop = (ms: number) => {
+      activeEngineRef.current = null
+      setRunStatus('stopped')
+      setRunSummary(`Execution stopped by user after ${ms} ms.`)
+      setOutputEntries(prev => [
+        ...prev,
+        { id: `stop-${Date.now()}`, level: 'warn', text: `■ Execution stopped by user (${ms} ms).`, timestamp: stampNow() },
+      ])
+    }
+    if (activeEngineRef.current === 'python') {
+      pyRunnerRef.current?.stop(onStop)
+    } else if (activeEngineRef.current === 'typescript') {
+      tsRunnerRef.current?.stop(onStop)
+    } else {
+      runnerRef.current?.stop(onStop)
+    }
+  }
+
+  const handleClearOutput = () => {
+    setOutputEntries([])
+    setSqlTables([])
+    setRunSummary('')
+    if (runStatus !== 'running' && runStatus !== 'loading') setRunStatus('idle')
+  }
+
   // Global workspace keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -152,6 +408,9 @@ export function ScratchpadWorkspace() {
       } else if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault()
         forceSave()
+      } else if (mod && e.key === 'Enter') {
+        e.preventDefault()
+        handleRunCode()
       } else if (mod && e.key.toLowerCase() === 'h') {
         e.preventDefault()
         editorRef.current?.openReplace()
@@ -453,7 +712,7 @@ export function ScratchpadWorkspace() {
             <FolderOpen size={14} /> Files
           </button>
 
-          <span className="sp-release-chip">SCRATCHPAD · R1</span>
+          <span className="sp-release-chip">SCRATCHPAD · STUDIO</span>
 
           {renamingWs ? (
             <form
@@ -522,6 +781,24 @@ export function ScratchpadWorkspace() {
 
         <div className="sp-workspace-right">
           {toast && <span className="sp-toast">{toast}</span>}
+          <select
+            className="sp-select sp-hide-sm"
+            aria-label="New project from template"
+            defaultValue=""
+            onChange={e => {
+              if (e.target.value) {
+                handleApplyTemplate(e.target.value)
+                e.target.value = ''
+              }
+            }}
+          >
+            <option value="">+ Template…</option>
+            {WORKSPACE_TEMPLATES.map(t => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
           <button type="button" className="sp-icon-btn" onClick={() => fileInputRef.current?.click()} title="Import source file or workspace JSON">
             <Upload size={13} /> <span className="sp-hide-sm">Import</span>
           </button>
@@ -749,6 +1026,55 @@ export function ScratchpadWorkspace() {
             </div>
 
             <div className="sp-toolbar-group">
+              {isRunning ? (
+                <button
+                  type="button"
+                  className="sp-btn-stop"
+                  title="Stop running worker"
+                  aria-label="Stop execution"
+                  onClick={handleStopCode}
+                >
+                  <Square size={12} fill="currentColor" /> Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={`sp-btn-run${canRunActive ? '' : ' is-disabled'}`}
+                  title={runDisabledReason}
+                  aria-label={canRunActive ? `Run ${LANG_BY_ID[activeFile!.language].label} code` : runDisabledReason}
+                  disabled={!canRunActive}
+                  onClick={handleRunCode}
+                >
+                  <Play size={12} fill="currentColor" /> Run
+                </button>
+              )}
+
+              {canPreviewActive && (
+                <button
+                  type="button"
+                  className="sp-icon-btn is-accent"
+                  title="Open live preview"
+                  aria-label="Open preview"
+                  onClick={() => {
+                    setBottomOpen(true)
+                    setBottomTab('preview')
+                  }}
+                >
+                  <Eye size={13} /> <span className="sp-hide-sm">Preview</span>
+                </button>
+              )}
+              {activeFile?.language === 'sql' && (
+                <button
+                  type="button"
+                  className="sp-icon-btn"
+                  title="Reset SQLite WASM database to seed tables"
+                  aria-label="Reset SQL database"
+                  onClick={() => void handleResetSqlDb()}
+                >
+                  <Database size={13} /> <span className="sp-hide-sm">Reset DB</span>
+                </button>
+              )}
+
               <button type="button" className="sp-icon-btn" title="Copy code" aria-label="Copy code" disabled={!activeFile} onClick={() => void handleCopy()}>
                 {copied ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
                 <span className="sp-hide-sm">{copied ? 'Copied' : 'Copy'}</span>
@@ -806,6 +1132,7 @@ export function ScratchpadWorkspace() {
                 onChange={handleContentChange}
                 onCursorChange={setCursor}
                 onSaveShortcut={forceSave}
+                onRunShortcut={handleRunCode}
               />
             ) : (
               <div className="sp-empty-editor">
@@ -849,28 +1176,120 @@ export function ScratchpadWorkspace() {
                     </button>
                     <button
                       type="button"
+                      className={`sp-bottom-tab${bottomTab === 'preview' ? ' is-selected' : ''}`}
+                      onClick={() => setBottomTab('preview')}
+                    >
+                      <Eye size={12} /> Preview
+                    </button>
+                    <button
+                      type="button"
                       className={`sp-bottom-tab${bottomTab === 'problems' ? ' is-selected' : ''}`}
                       onClick={() => setBottomTab('problems')}
                     >
                       <AlertCircle size={12} /> Problems <span className="sp-zero-chip">0</span>
                     </button>
                   </div>
-                  <button type="button" className="sp-tiny-btn" onClick={() => setBottomOpen(false)} aria-label="Close bottom panel">
-                    <X size={13} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {runStatus !== 'idle' && bottomTab === 'output' && (
+                      <span className={`sp-run-pill is-${runStatus}`}>
+                        {runStatus === 'loading'
+                          ? 'LOADING'
+                          : runStatus === 'running'
+                          ? 'RUNNING'
+                          : runStatus === 'completed'
+                          ? 'DONE'
+                          : runStatus === 'timeout'
+                          ? 'TIMEOUT'
+                          : runStatus === 'stopped'
+                          ? 'STOPPED'
+                          : 'ERROR'}
+                      </span>
+                    )}
+                    {bottomTab === 'output' && (
+                      <button
+                        type="button"
+                        className="sp-icon-btn"
+                        style={{ height: 24, padding: '0 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                        onClick={handleClearOutput}
+                        aria-label="Clear output"
+                        title="Clear Output"
+                      >
+                        <Trash2 size={11} /> Clear Output
+                      </button>
+                    )}
+                    <button type="button" className="sp-tiny-btn" onClick={() => setBottomOpen(false)} aria-label="Close bottom panel">
+                      <X size={13} />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="sp-bottom-body">
+                <div className="sp-bottom-body" style={bottomTab === 'preview' ? { padding: 0 } : undefined}>
                   {bottomTab === 'terminal' && (
                     <div className="sp-panel-note">
                       <span style={{ color: '#00d5ff' }}>salticor@{activeWorkspace.name.toLowerCase().replace(/\s+/g, '-')}:~$</span>{' '}
-                      <span style={{ color: '#94a3b8' }}>Editor Foundation (Release 1) ready. Execution engine is intentionally deferred to Release 2.</span>
+                      <span style={{ color: '#94a3b8' }}>Runtime: {runtimeSpec.runtimeLabel}. {runtimeSpec.note} Browser-side execution is a learning environment, not a hardened server sandbox.</span>
                     </div>
                   )}
+                  {bottomTab === 'preview' && (
+                    <PreviewPanel activeFile={activeFile} workspaceFiles={activeWorkspace.files} />
+                  )}
                   {bottomTab === 'output' && (
-                    <div className="sp-panel-note" style={{ color: '#94a3b8' }}>
-                      [Output] No runtime attached in Release 1. All drafts are auto-saved locally in your browser.
-                    </div>
+                    outputEntries.length === 0 && sqlTables.length === 0 ? (
+                      <div className="sp-panel-note" style={{ color: '#94a3b8' }}>
+                        {!canRunActive && activeFile ? (
+                          <span>
+                            <strong style={{ color: '#fcd34d' }}>{runtimeSpec.runtimeLabel}:</strong> {runtimeSpec.note}
+                          </span>
+                        ) : (
+                          <span>
+                            Ready ({runtimeSpec.runtimeLabel}). Click <strong style={{ color: '#6ee7b7' }}>Run</strong> (Ctrl+Enter) to execute your active file.
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="sp-output-list" role="log" aria-live="polite">
+                        {activeFile?.language === 'sql' && sqlSchema.length > 0 && (
+                          <div className="sp-sql-meta">
+                            <span>SQLite (WASM) Tables: <strong style={{ color: '#00d5ff' }}>{sqlSchema.join(', ')}</strong></span>
+                            <span>Note: SQLite syntax — PG/MySQL specifics may differ.</span>
+                          </div>
+                        )}
+                        {outputEntries.map(entry => (
+                          <div key={entry.id} className={`sp-output-row is-${entry.level}`}>
+                            <span className="sp-output-time">{entry.timestamp}</span>
+                            <span className="sp-output-level">
+                              {entry.level === 'system' ? 'SYS' : entry.level.toUpperCase()}
+                            </span>
+                            <pre className="sp-output-text">{entry.text}</pre>
+                          </div>
+                        ))}
+                        {sqlTables.map((tbl, tIdx) => (
+                          <div key={tIdx} style={{ overflow: 'auto', marginTop: 6, borderRadius: 6, border: '1px solid #223047' }}>
+                            <table className="sp-data-table">
+                              <thead>
+                                <tr>
+                                  {tbl.columns.map((c, ci) => (
+                                    <th key={ci}>{c}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {tbl.values.map((row, ri) => (
+                                  <tr key={ri}>
+                                    {row.map((val, ci) => (
+                                      <td key={ci}>{val === null ? 'NULL' : String(val)}</td>
+                                    ))}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ))}
+                        {runSummary && (
+                          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{runSummary}</div>
+                        )}
+                      </div>
+                    )
                   )}
                   {bottomTab === 'problems' && (
                     <div className="sp-panel-note" style={{ color: '#6ee7b7' }}>

@@ -2,6 +2,7 @@ import { forwardRef, useImperativeHandle, useRef } from 'react'
 import Editor, { type BeforeMount, type OnMount } from '@monaco-editor/react'
 import type * as Monaco from 'monaco-editor'
 import type { ScratchpadLangId } from './scratchpadStore'
+import { LANG_BY_ID } from './scratchpadStore'
 
 export type ScratchpadEditorHandle = {
   openFind: () => void
@@ -23,6 +24,7 @@ type ScratchpadEditorProps = {
   onChange: (value: string) => void
   onCursorChange: (pos: { line: number; col: number; selectionLen: number }) => void
   onSaveShortcut: () => void
+  onRunShortcut?: () => void
 }
 
 const handleBeforeMount: BeforeMount = monaco => {
@@ -76,11 +78,16 @@ export const ScratchpadEditor = forwardRef<ScratchpadEditorHandle, ScratchpadEdi
       onChange,
       onCursorChange,
       onSaveShortcut,
+      onRunShortcut,
     },
     ref,
   ) {
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
     const monacoRef = useRef<typeof Monaco | null>(null)
+    const saveCbRef = useRef(onSaveShortcut)
+    const runCbRef = useRef(onRunShortcut)
+    saveCbRef.current = onSaveShortcut
+    runCbRef.current = onRunShortcut
 
     useImperativeHandle(ref, () => ({
       openFind: () => {
@@ -133,7 +140,11 @@ export const ScratchpadEditor = forwardRef<ScratchpadEditorHandle, ScratchpadEdi
       monacoRef.current = monaco
 
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-        onSaveShortcut()
+        saveCbRef.current()
+      })
+
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+        runCbRef.current?.()
       })
 
       editor.onDidChangeCursorSelection(() => {
@@ -152,7 +163,7 @@ export const ScratchpadEditor = forwardRef<ScratchpadEditorHandle, ScratchpadEdi
     return (
       <Editor
         path={fileId}
-        language={language}
+        language={LANG_BY_ID[language]?.monacoId ?? 'plaintext'}
         value={value}
         theme="salticor-obsidian"
         beforeMount={handleBeforeMount}
