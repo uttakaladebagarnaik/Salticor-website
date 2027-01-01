@@ -6,11 +6,16 @@ import {
   Circle,
   Copy,
   Lightbulb,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Play,
   RotateCcw,
   Search,
   Send,
   Share2,
   Sparkles,
+  Terminal,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react'
@@ -23,6 +28,8 @@ import {
   type DsaProblem,
   type PracticeDifficulty,
 } from '../data/practiceBank'
+import { PRACTICE_TEST_SUITES } from '../data/practiceTestSuites'
+import { executeProblemCode, type ArenaExecutionResult } from '../lib/practiceRunner'
 import { getApiBase } from '../lib/api'
 import { DsaShardBank, type DsaShardItem } from '../components/DsaShardBank'
 import { Practice3DShell } from '../components/Practice3DShell'
@@ -68,6 +75,7 @@ type DoubtMessage = {
 }
 
 const STORAGE_KEY = 'salticor_practice_progress'
+const DRAFTS_STORAGE_KEY = 'salticor_practice_drafts'
 const PACK_PAGE_SIZE = 20
 const LANG_LIST: CodeLang[] = ['Python', 'C', 'JavaScript']
 const QUICK_PROMPTS = [
@@ -76,6 +84,22 @@ const QUICK_PROMPTS = [
   'Find bug in my code',
   "Explain like I'm a beginner",
 ]
+
+function loadDrafts(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(DRAFTS_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, string> = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string') out[k] = v
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
 
 function todayKey(): string {
   const d = new Date()
@@ -118,9 +142,14 @@ function buildCuratedFallback(
   dsa: DsaProblem | null,
   mcq: ConceptQuestion | null,
   prompt: string,
+  lang?: CodeLang,
+  terminalError?: string,
 ): string {
   const lower = prompt.toLowerCase()
   if (tab === 'scratchpad' && dsa) {
+    if (terminalError && (lower.includes('bug') || lower.includes('error') || lower.includes('fix'))) {
+      return `Latest ${lang ?? ''} error:\n${terminalError.slice(0, 320)}\n\nHint: ${dsa.hints[0]}\nCheck your function signature, return value, and edge cases.`
+    }
     if (lower.includes('complex')) {
       return `Time Complexity: ${dsa.timeComplexity}\nSpace Complexity: ${dsa.spaceComplexity}\n\nApproach: ${dsa.approach}`
     }
@@ -128,7 +157,7 @@ function buildCuratedFallback(
       return `Start simple:\n1. ${dsa.hints[0]}\n2. ${dsa.hints[1]}\n3. ${dsa.hints[2]}\n\nCore idea: ${dsa.approach}`
     }
     if (lower.includes('bug')) {
-      return `Common edge cases for "${dsa.title}":\n• Check empty or single-element input against constraints.\n• Trace loop bounds carefully.\n• Expected approach: ${dsa.approach}`
+      return `Common edge cases for "${dsa.title}" (${lang ?? 'code'}):\n• Check empty or single-element input against constraints.\n• Trace loop bounds carefully.\n• Hint: ${dsa.hints[1]}`
     }
     return `Hint 1: ${dsa.hints[0]}\nHint 2: ${dsa.hints[1]}\nHint 3: ${dsa.hints[2]}\n\nTarget: Time ${dsa.timeComplexity} · Space ${dsa.spaceComplexity}`
   }
@@ -148,15 +177,26 @@ export function PracticePage() {
   const [diffFilter, setDiffFilter] = useState<'All' | PracticeDifficulty>('All')
   const [topicFilter, setTopicFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All')
+  const [langFilter, setLangFilter] = useState<'All' | CodeLang>('All')
   const [search, setSearch] = useState('')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   // Scratchpad State
   const [selectedDsaId, setSelectedDsaId] = useState(DSA_PROBLEMS[0]?.id ?? '')
   const [lang, setLang] = useState<CodeLang>('Python')
-  const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>({})
+  const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>(loadDrafts)
   const [copiedCode, setCopiedCode] = useState(false)
   const [revealedHints, setRevealedHints] = useState<Record<string, number>>({})
   const [showApproach, setShowApproach] = useState<Record<string, boolean>>({})
+
+  // Terminal & Runner State
+  const [execBusy, setExecBusy] = useState(false)
+  const [execStatus, setExecStatus] = useState('')
+  const [execMode, setExecMode] = useState<'run' | 'submit' | null>(null)
+  const [execResult, setExecResult] = useState<ArenaExecutionResult | null>(null)
+  const [terminalNote, setTerminalNote] = useState<string>('')
+  const [terminalTab, setTerminalTab] = useState<'output' | 'cases'>('output')
+  const [lastErrorByProblem, setLastErrorByProblem] = useState<Record<string, string>>({})
 
   // Topic Practice Pack State
   const [manifest, setManifest] = useState<PackManifest | null>(null)
@@ -193,6 +233,14 @@ export function PracticePage() {
       // Ignore storage quota errors
     }
   }, [progress])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(codeDrafts))
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [codeDrafts])
 
   const triggerSync = async () => {
     setSyncStatus('syncing')
@@ -282,6 +330,10 @@ export function PracticePage() {
     return DSA_PROBLEMS.filter(p => {
       if (diffFilter !== 'All' && p.difficulty !== diffFilter) return false
       if (topicFilter !== 'All' && p.topic !== topicFilter) return false
+      if (langFilter !== 'All') {
+        const suite = PRACTICE_TEST_SUITES[p.id]
+        if (!suite?.supportedLanguages.includes(langFilter)) return false
+      }
       const solved = progress.solvedDsa.includes(p.id)
       const saved = progress.bookmarks.includes(p.id)
       if (statusFilter === 'Solved' && !solved) return false
@@ -290,7 +342,7 @@ export function PracticePage() {
       if (q && !`${p.title} ${p.topic} ${p.difficulty}`.toLowerCase().includes(q)) return false
       return true
     })
-  }, [diffFilter, topicFilter, statusFilter, search, progress.solvedDsa, progress.bookmarks])
+  }, [diffFilter, topicFilter, langFilter, statusFilter, search, progress.solvedDsa, progress.bookmarks])
 
   const filteredMcq = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -349,14 +401,14 @@ export function PracticePage() {
     }))
   }
 
-  const toggleDsaSolved = (problem: DsaProblem) => {
+  const awardDsaSolveOnce = (problem: DsaProblem): boolean => {
+    if (progress.solvedDsa.includes(problem.id)) return false
     setProgress(prev => {
-      if (prev.solvedDsa.includes(problem.id)) {
-        return { ...prev, solvedDsa: prev.solvedDsa.filter(id => id !== problem.id), xp: Math.max(0, prev.xp - problem.xp) }
-      }
+      if (prev.solvedDsa.includes(problem.id)) return prev
       const s = bumpStreak(prev)
       return { ...prev, solvedDsa: [...prev.solvedDsa, problem.id], xp: prev.xp + problem.xp, streak: s.streak, lastSolvedDay: s.lastSolvedDay }
     })
+    return true
   }
 
   const markMissedFirstTry = (id: string) => {
@@ -389,12 +441,66 @@ export function PracticePage() {
 
   const draftKey = `${selectedDsa.id}:${lang}`
   const currentCode = codeDrafts[draftKey] ?? selectedDsa.starterCode[lang]
+  const currentSuite = PRACTICE_TEST_SUITES[selectedDsa.id]
   const currentHintsShown = revealedHints[selectedDsa.id] ?? 0
   const approachVisible = Boolean(showApproach[selectedDsa.id])
   const dsaSolved = progress.solvedDsa.includes(selectedDsa.id)
   const dsaSaved = progress.bookmarks.includes(selectedDsa.id)
   const mcqPicked = mcqChoice[selectedMcq.id]
   const mcqSolved = progress.solvedMcq.includes(selectedMcq.id)
+  const latestTerminalError = lastErrorByProblem[selectedDsa.id] ?? ''
+
+  const runArena = async (mode: 'run' | 'submit') => {
+    if (execBusy || !currentSuite) return
+    setExecBusy(true)
+    setExecMode(mode)
+    setExecStatus(mode === 'submit' ? 'Running all visible & hidden test cases…' : 'Running visible sample test cases…')
+    setTerminalNote('')
+    setTerminalTab('output')
+
+    const result = await executeProblemCode({
+      lang,
+      code: currentCode,
+      suite: currentSuite,
+      mode,
+      onStatus: msg => setExecStatus(msg),
+    })
+
+    setExecResult(result)
+    setExecBusy(false)
+    setExecStatus('')
+
+    if (!result.ok || result.exitCode !== 0) {
+      const errSummary = result.stderr || 'Test cases failed. Submit is locked until all errors are fixed.'
+      setLastErrorByProblem(prev => ({ ...prev, [selectedDsa.id]: errSummary }))
+      if (mode === 'submit') {
+        setTerminalNote('[SUBMIT BLOCKED] Zero-error requirement not met — fix errors or failing tests to earn XP.')
+      }
+      if (result.caseResults.length > 0) {
+        setTerminalTab('cases')
+      }
+      return
+    }
+
+    // All tests passed with exitCode === 0
+    setLastErrorByProblem(prev => {
+      const next = { ...prev }
+      delete next[selectedDsa.id]
+      return next
+    })
+
+    if (mode === 'submit') {
+      const awarded = awardDsaSolveOnce(selectedDsa)
+      if (awarded) {
+        setTerminalNote(`[ACCEPTED] All ${result.caseResults.length}/${result.caseResults.length} tests passed! +${selectedDsa.xp} XP awarded.`)
+      } else {
+        setTerminalNote('[ALREADY SOLVED] All tests passed — no duplicate XP awarded.')
+      }
+    } else {
+      setTerminalNote(`[SAMPLE PASSED] ${result.caseResults.length}/${result.caseResults.length} visible tests passed. Click Submit Solution to run hidden tests & earn XP.`)
+    }
+    setTerminalTab('cases')
+  }
 
   const copyCode = async () => {
     try {
@@ -429,6 +535,7 @@ export function PracticePage() {
       ? selectedDsa.statement
       : selectedMcq.question
     const contextCode = shardDoubtOverride ? '' : tab === 'scratchpad' ? currentCode : ''
+    const contextError = shardDoubtOverride ? '' : tab === 'scratchpad' ? latestTerminalError : ''
 
     try {
       const apiBase = getApiBase().replace(/\/+$/, '')
@@ -439,20 +546,22 @@ export function PracticePage() {
           context_title: contextTitle,
           context_type: tab === 'scratchpad' ? 'dsa' : 'mcq',
           difficulty: contextDifficulty,
+          language: tab === 'scratchpad' ? lang : undefined,
           preferred_lang: preferredLang,
           question: contextQuestion,
           user_code: contextCode,
-          user_doubt: q,
+          terminal_error: contextError || undefined,
+          user_doubt: contextError ? `${q}\n\n(Latest ${lang} terminal error:\n${contextError.slice(0, 400)})` : q,
         }),
       })
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; answer?: string }
       if (res.ok && data.ok && data.answer) {
         setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: data.answer ?? '', note: 'AI Tutor' }])
       } else {
-        setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: buildCuratedFallback(tab, selectedDsa, selectedMcq, q), note: 'Mentor hint' }])
+        setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: buildCuratedFallback(tab, selectedDsa, selectedMcq, q, lang, contextError), note: 'Mentor hint' }])
       }
     } catch {
-      setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: buildCuratedFallback(tab, selectedDsa, selectedMcq, q), note: 'Mentor hint' }])
+      setDoubtMessages(prev => [...prev, { id: `m-${Date.now()}`, role: 'mentor', text: buildCuratedFallback(tab, selectedDsa, selectedMcq, q, lang, contextError), note: 'Mentor hint' }])
     } finally {
       setDoubtBusy(false)
     }
@@ -508,8 +617,9 @@ export function PracticePage() {
             </button>
           </div>
 
-          <div className="ps-split">
+          <div className={`ps-split${sidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
             {/* Left Sidebar Problem List */}
+            {!sidebarCollapsed && (
             <aside className={`ps-sidebar${mobilePane === 'workspace' ? ' is-hidden-mobile' : ''}`}>
               <div className="ps-sidebar-filters">
                 <div style={{ position: 'relative' }}>
@@ -523,23 +633,29 @@ export function PracticePage() {
                     style={{ width: '100%', boxSizing: 'border-box', paddingLeft: 32, paddingRight: 10 }}
                   />
                 </div>
-                <div className="ps-filter-row">
-                  <select className="ps-select" value={diffFilter} onChange={e => setDiffFilter(e.target.value as 'All' | PracticeDifficulty)}>
+                <div className="ps-filter-row ps-filter-row-2x2">
+                  <select className="ps-select" aria-label="Filter by difficulty" value={diffFilter} onChange={e => setDiffFilter(e.target.value as 'All' | PracticeDifficulty)}>
                     <option value="All">All Difficulty</option>
                     <option value="Beginner">Beginner</option>
                     <option value="Intermediate">Intermediate</option>
                     <option value="Advanced">Advanced</option>
                   </select>
-                  <select className="ps-select" value={topicFilter} onChange={e => setTopicFilter(e.target.value)}>
+                  <select className="ps-select" aria-label="Filter by topic" value={topicFilter} onChange={e => setTopicFilter(e.target.value)}>
                     {dsaTopics.map(t => (
                       <option key={t} value={t}>{t === 'All' ? 'All Topics' : t}</option>
                     ))}
                   </select>
-                  <select className="ps-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value as StatusFilter)}>
+                  <select className="ps-select" aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value as StatusFilter)}>
                     <option value="All">All Status</option>
                     <option value="Solved">Solved</option>
                     <option value="Unsolved">Unsolved</option>
                     <option value="Saved">Saved</option>
+                  </select>
+                  <select className="ps-select" aria-label="Filter by language" value={langFilter} onChange={e => setLangFilter(e.target.value as 'All' | CodeLang)}>
+                    <option value="All">All Languages</option>
+                    <option value="Python">Python</option>
+                    <option value="C">C</option>
+                    <option value="JavaScript">JavaScript</option>
                   </select>
                 </div>
               </div>
@@ -558,13 +674,20 @@ export function PracticePage() {
                         onClick={() => {
                           setSelectedDsaId(prob.id)
                           setMobilePane('workspace')
+                          setExecResult(null)
+                          setTerminalNote('')
+                          setTerminalTab('output')
                         }}
-                        className={`ps-list-row${isSel ? ' is-selected' : ''}`}
+                        className={`ps-list-row${isSel ? ' is-selected' : ''}${isSol ? ' is-solved' : ''}`}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           {isSol ? <CheckCircle2 size={14} color="#10b981" style={{ flexShrink: 0 }} /> : <Circle size={14} color="#52525b" style={{ flexShrink: 0 }} />}
-                          <span style={{ fontSize: 13.5, fontWeight: 500, color: '#f4f4f5', flex: 1 }}>{prob.title}</span>
-                          <span className="ps-mono" style={{ fontSize: 11.5, color: '#71717a' }}>+{prob.xp} XP</span>
+                          <span style={{ fontSize: 13.5, fontWeight: 500, color: '#f4f4f5', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{prob.title}</span>
+                          {isSol ? (
+                            <span className="ps-solved-chip">SOLVED</span>
+                          ) : (
+                            <span className="ps-mono" style={{ fontSize: 11.5, color: '#71717a' }}>+{prob.xp} XP</span>
+                          )}
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7, paddingLeft: 22, fontSize: 11.5, color: '#71717a' }}>
                           <span className={`ps-diff-dot ${diffClass(prob.difficulty)}`} />
@@ -577,19 +700,35 @@ export function PracticePage() {
                 )}
               </div>
             </aside>
+            )}
 
             {/* Right Problem & Editor Pane */}
             <section className={`ps-workspace${mobilePane === 'list' ? ' is-hidden-mobile' : ''}`}>
               <div className="ps-workspace-scroll">
-                <div className="ps-problem-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                  <div style={{ display: 'grid', gap: 8 }}>
-                    <h1 style={{ margin: 0, fontSize: 'clamp(1.25rem, 2.5vw, 1.55rem)', fontWeight: 600, letterSpacing: -0.3 }}>
-                      {selectedDsa.title}
-                    </h1>
+                <div className="ps-problem-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <button
+                        type="button"
+                        className="ps-btn ps-btn-secondary ps-btn-sm ps-sidebar-toggle-desktop"
+                        onClick={() => setSidebarCollapsed(v => !v)}
+                        title={sidebarCollapsed ? 'Expand problem list' : 'Collapse problem list'}
+                        aria-label={sidebarCollapsed ? 'Expand problem list' : 'Collapse problem list'}
+                      >
+                        {sidebarCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+                      </button>
+                      <h1 style={{ margin: 0, fontSize: 'clamp(1.2rem, 2.4vw, 1.5rem)', fontWeight: 600, letterSpacing: -0.3 }}>
+                        {selectedDsa.title}
+                      </h1>
+                    </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                       <span className={`ps-badge ${diffClass(selectedDsa.difficulty)}`}>{selectedDsa.difficulty}</span>
                       <span className="ps-badge">{selectedDsa.topic}</span>
-                      <span className="ps-mono" style={{ fontSize: 12, color: '#a1a1aa' }}>+{selectedDsa.xp} XP</span>
+                      {dsaSolved ? (
+                        <span className="ps-solved-chip">SOLVED ✓</span>
+                      ) : (
+                        <span className="ps-mono" style={{ fontSize: 12, color: '#a1a1aa' }}>+{selectedDsa.xp} XP</span>
+                      )}
                     </div>
                   </div>
                   <button type="button" className="ps-btn ps-btn-secondary ps-btn-sm" onClick={() => toggleBookmark(selectedDsa.id)} aria-label="Toggle bookmark">
@@ -622,24 +761,28 @@ export function PracticePage() {
                   </div>
                 </div>
 
-                {/* Code Scratchpad Card */}
+                {/* Code Editor Card */}
                 <div className="ps-editor-card">
                   <div className="ps-editor-bar">
-                    <div style={{ display: 'flex', gap: 4 }}>
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                       {LANG_LIST.map(l => (
                         <button
                           key={l}
                           type="button"
-                          onClick={() => setLang(l)}
+                          onClick={() => {
+                            setLang(l)
+                            setExecResult(null)
+                            setTerminalNote('')
+                          }}
+                          className={lang === l ? 'is-lang-active' : undefined}
                           style={{
-                            height: 26,
-                            padding: '0 10px',
-                            borderRadius: 5,
-                            border: 'none',
-                            background: lang === l ? '#14171d' : 'transparent',
-                            color: lang === l ? '#f4f4f5' : '#71717a',
+                            height: 28,
+                            padding: '0 11px',
+                            borderRadius: 7,
+                            background: lang === l ? 'rgba(0, 213, 255, 0.14)' : '#101726',
+                            color: lang === l ? '#00d5ff' : '#94a3b8',
                             fontSize: 12,
-                            fontWeight: lang === l ? 600 : 500,
+                            fontWeight: lang === l ? 700 : 500,
                             cursor: 'pointer',
                           }}
                         >
@@ -647,15 +790,23 @@ export function PracticePage() {
                         </button>
                       ))}
                     </div>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      <button type="button" className="ps-ghost-btn" style={{ height: 26 }} onClick={() => void copyCode()}>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      <button type="button" className="ps-ghost-btn" style={{ height: 28 }} onClick={() => void copyCode()}>
                         {copiedCode ? <Check size={12} /> : <Copy size={12} />} {copiedCode ? 'Copied' : 'Copy'}
                       </button>
                       <button
                         type="button"
                         className="ps-ghost-btn"
-                        style={{ height: 26 }}
-                        onClick={() => setCodeDrafts(prev => ({ ...prev, [draftKey]: selectedDsa.starterCode[lang] }))}
+                        style={{ height: 28 }}
+                        onClick={() => {
+                          setCodeDrafts(prev => {
+                            const next = { ...prev }
+                            delete next[draftKey]
+                            return next
+                          })
+                          setExecResult(null)
+                          setTerminalNote('')
+                        }}
                       >
                         <RotateCcw size={12} /> Reset
                       </button>
@@ -664,10 +815,207 @@ export function PracticePage() {
                   <textarea
                     value={currentCode}
                     onChange={e => setCodeDrafts(prev => ({ ...prev, [draftKey]: e.target.value }))}
+                    onKeyDown={e => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        e.preventDefault()
+                        if (e.shiftKey) {
+                          void runArena('submit')
+                        } else {
+                          void runArena('run')
+                        }
+                      }
+                    }}
                     spellCheck={false}
-                    aria-label="Solution code scratchpad"
+                    aria-label="Solution code editor"
                     className="ps-editor-textarea"
                   />
+                  <div className="ps-editor-footer">
+                    <div className="ps-mono" style={{ fontSize: 11, color: '#64748b' }}>
+                      Auto-saved · Ctrl+Enter Run · Ctrl+Shift+Enter Submit
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="ps-btn ps-btn-run ps-btn-sm"
+                        disabled={execBusy}
+                        onClick={() => void runArena('run')}
+                      >
+                        <Play size={13} /> {execBusy && execMode === 'run' ? 'Running…' : 'Run Code'}
+                      </button>
+                      <button
+                        type="button"
+                        className="ps-btn ps-btn-submit ps-btn-sm"
+                        disabled={execBusy}
+                        onClick={() => void runArena('submit')}
+                      >
+                        <CheckCircle2 size={13} /> {execBusy && execMode === 'submit' ? 'Verifying…' : 'Submit Solution'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Integrated Terminal & Output Console + Test Cases */}
+                <div className="ps-terminal-card" aria-label="Terminal and test cases console">
+                  <div className="ps-terminal-header">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span className="ps-terminal-badge">
+                        <Terminal size={12} /> TERMINAL
+                      </span>
+                      {execBusy ? (
+                        <span className="ps-exit-pill is-running">RUNNING</span>
+                      ) : execResult ? (
+                        <span className={`ps-exit-pill ${execResult.timedOut ? 'is-timeout' : execResult.ok && execResult.exitCode === 0 ? 'is-pass' : 'is-fail'}`}>
+                          {execResult.timedOut ? 'TIMEOUT' : `EXIT ${execResult.exitCode}`}
+                        </span>
+                      ) : (
+                        <span className="ps-exit-pill is-idle">READY</span>
+                      )}
+                      {execResult && !execBusy && (
+                        <>
+                          <span className="ps-mono" style={{ fontSize: 11, color: '#94a3b8' }}>{execResult.durationMs} ms</span>
+                          <span className="ps-mono" style={{ fontSize: 11, color: '#64748b' }}>· {execResult.engine}</span>
+                        </>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="ps-ghost-btn"
+                      style={{ height: 26 }}
+                      onClick={() => {
+                        setExecResult(null)
+                        setTerminalNote('')
+                        setExecStatus('')
+                      }}
+                    >
+                      <Trash2 size={12} /> Clear
+                    </button>
+                  </div>
+
+                  <div className="ps-terminal-tabs">
+                    <button
+                      type="button"
+                      className={`ps-terminal-tab${terminalTab === 'output' ? ' is-selected' : ''}`}
+                      onClick={() => setTerminalTab('output')}
+                    >
+                      Output
+                    </button>
+                    <button
+                      type="button"
+                      className={`ps-terminal-tab${terminalTab === 'cases' ? ' is-selected' : ''}`}
+                      onClick={() => setTerminalTab('cases')}
+                    >
+                      Test Cases
+                      {execResult?.caseResults.length ? (
+                        <span className="ps-mono" style={{ fontSize: 10.5, marginLeft: 5 }}>
+                          {execResult.caseResults.filter(c => c.passed).length}/{execResult.caseResults.length}
+                        </span>
+                      ) : null}
+                    </button>
+                  </div>
+
+                  <div className="ps-terminal-body">
+                    {execBusy && (
+                      <div style={{ color: '#00d5ff', fontSize: 12.5 }}>
+                        &gt; {execStatus || 'Executing code…'}
+                      </div>
+                    )}
+
+                    {!execBusy && terminalNote && (
+                      <div className={`ps-terminal-note${execResult?.ok ? ' is-pass' : ' is-fail'}`}>
+                        {terminalNote}
+                      </div>
+                    )}
+
+                    {!execBusy && terminalTab === 'output' && (
+                      <>
+                        {!execResult ? (
+                          <div style={{ color: '#64748b', fontSize: 12.5 }}>
+                            Click <strong style={{ color: '#cbd5e1' }}>Run Code</strong> (<span className="ps-mono">Ctrl+Enter</span>) to test sample cases, or <strong style={{ color: '#cbd5e1' }}>Submit Solution</strong> (<span className="ps-mono">Ctrl+Shift+Enter</span>) to verify all visible &amp; hidden cases.
+                          </div>
+                        ) : (
+                          <div style={{ display: 'grid', gap: 8 }}>
+                            {execResult.stdout && (
+                              <div>
+                                <div className="ps-terminal-label">stdout</div>
+                                <pre className="ps-terminal-pre">{execResult.stdout}</pre>
+                              </div>
+                            )}
+                            {execResult.stderr && (
+                              <div>
+                                <div className="ps-terminal-label is-err">stderr / diagnostics</div>
+                                <pre className="ps-terminal-pre is-err">{execResult.stderr}</pre>
+                              </div>
+                            )}
+                            {!execResult.stdout && !execResult.stderr && (
+                              <div style={{ color: '#6ee7b7', fontSize: 12.5 }}>
+                                Process exited with code {execResult.exitCode}. No extra console output.
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {!execBusy && terminalTab === 'cases' && (
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        {currentSuite.cases.filter(c => !c.hidden).map(tc => {
+                          const res = execResult?.caseResults.find(r => r.id === tc.id)
+                          return (
+                            <div key={tc.id} className={`ps-testcase-card${res ? (res.passed ? ' is-pass' : ' is-fail') : ''}`}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <span style={{ fontSize: 12, fontWeight: 700, color: '#e2e8f0' }}>{tc.label}</span>
+                                {res ? (
+                                  <span className={`ps-case-pill ${res.passed ? 'is-pass' : 'is-fail'}`}>
+                                    {res.passed ? 'PASS' : 'FAIL'}
+                                  </span>
+                                ) : (
+                                  <span className="ps-case-pill is-pending">NOT RUN</span>
+                                )}
+                              </div>
+                              <div className="ps-mono" style={{ fontSize: 12, display: 'grid', gap: 3, marginTop: 6 }}>
+                                <div><span style={{ color: '#64748b' }}>Input:    </span><span style={{ color: '#f1f5f9' }}>{tc.inputDisplay}</span></div>
+                                <div><span style={{ color: '#64748b' }}>Expected: </span><span style={{ color: '#6ee7b7' }}>{tc.expectedDisplay}</span></div>
+                                {res && (
+                                  <div><span style={{ color: '#64748b' }}>Got:      </span><span style={{ color: res.passed ? '#6ee7b7' : '#fda4af' }}>{res.gotDisplay}</span></div>
+                                )}
+                              </div>
+                            </div>
+                          )
+                        })}
+
+                        {/* Hidden Cases Summary */}
+                        {(() => {
+                          const hiddenTotal = currentSuite.cases.filter(c => c.hidden).length
+                          const hiddenResults = execResult?.caseResults.filter(c => c.hidden) ?? []
+                          const hiddenPassed = hiddenResults.filter(c => c.passed).length
+                          const hasRunHidden = hiddenResults.length > 0
+                          return (
+                            <div className={`ps-testcase-card${hasRunHidden ? (hiddenPassed === hiddenTotal ? ' is-pass' : ' is-fail') : ''}`}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <span style={{ fontSize: 12, fontWeight: 700, color: '#cbd5e1' }}>
+                                  Hidden Cases ({hiddenTotal})
+                                </span>
+                                {hasRunHidden ? (
+                                  <span className={`ps-case-pill ${hiddenPassed === hiddenTotal ? 'is-pass' : 'is-fail'}`}>
+                                    {hiddenPassed}/{hiddenTotal} {hiddenPassed === hiddenTotal ? 'PASS' : 'FAIL'}
+                                  </span>
+                                ) : (
+                                  <span className="ps-case-pill is-pending">ON SUBMIT</span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 4 }}>
+                                {hasRunHidden
+                                  ? hiddenPassed === hiddenTotal
+                                    ? 'All hidden edge-case tests passed.'
+                                    : `${hiddenTotal - hiddenPassed} hidden edge-case test(s) failed — verify constraints & boundary conditions.`
+                                  : 'Hidden edge-case inputs run automatically when you click Submit Solution.'}
+                              </div>
+                            </div>
+                          )
+                        })()}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {currentHintsShown > 0 && (
@@ -695,14 +1043,25 @@ export function PracticePage() {
 
               {/* Sticky Bottom Action Bar */}
               <div className="ps-actionbar">
-                <button
-                  type="button"
-                  className={`ps-btn ${dsaSolved ? 'ps-btn-solved' : 'ps-btn-primary'}`}
-                  onClick={() => toggleDsaSolved(selectedDsa)}
-                >
-                  <CheckCircle2 size={15} />
-                  {dsaSolved ? 'Solved ✓' : `Mark Solved (+${selectedDsa.xp} XP)`}
-                </button>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="ps-btn ps-btn-run"
+                    disabled={execBusy}
+                    onClick={() => void runArena('run')}
+                  >
+                    <Play size={14} /> Run Code
+                  </button>
+                  <button
+                    type="button"
+                    className={`ps-btn ${dsaSolved ? 'ps-btn-solved' : 'ps-btn-submit'}`}
+                    disabled={execBusy}
+                    onClick={() => void runArena('submit')}
+                  >
+                    <CheckCircle2 size={15} />
+                    {dsaSolved ? 'Solved ✓ (Re-submit)' : `Submit (+${selectedDsa.xp} XP)`}
+                  </button>
+                </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   <button
                     type="button"
