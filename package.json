@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@monaco-editor/react": "^4.7.0",
     "@supabase/supabase-js": "^2.57.0",
     "framer-motion": "^12.23.0",
     "jspdf": "^4.2.1",
