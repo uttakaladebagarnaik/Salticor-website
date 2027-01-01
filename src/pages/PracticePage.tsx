@@ -22,13 +22,12 @@ import {
 import { FlexCardModal } from '../components/FlexCardModal'
 import {
   CONCEPT_QUESTIONS,
-  DSA_PROBLEMS,
   type CodeLang,
   type ConceptQuestion,
   type DsaProblem,
   type PracticeDifficulty,
 } from '../data/practiceBank'
-import { PRACTICE_TEST_SUITES } from '../data/practiceTestSuites'
+import { ALL_DSA_PROBLEMS, ALL_TEST_SUITES } from '../data/problems'
 import { executeProblemCode, type ArenaExecutionResult } from '../lib/practiceRunner'
 import { getApiBase } from '../lib/api'
 import { DsaShardBank, type DsaShardItem } from '../components/DsaShardBank'
@@ -182,7 +181,7 @@ export function PracticePage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   // Scratchpad State
-  const [selectedDsaId, setSelectedDsaId] = useState(DSA_PROBLEMS[0]?.id ?? '')
+  const [selectedDsaId, setSelectedDsaId] = useState(ALL_DSA_PROBLEMS[0]?.id ?? '')
   const [lang, setLang] = useState<CodeLang>('Python')
   const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>(loadDrafts)
   const [copiedCode, setCopiedCode] = useState(false)
@@ -321,17 +320,17 @@ export function PracticePage() {
     }
   }, [tab, selectedPackSlug])
 
-  const dsaTopics = useMemo(() => ['All', ...Array.from(new Set(DSA_PROBLEMS.map(p => p.topic))).sort()], [])
+  const dsaTopics = useMemo(() => ['All', ...Array.from(new Set(ALL_DSA_PROBLEMS.map(p => p.topic))).sort()], [])
   const currentMcqBank: PackQuestion[] = packItems.length > 0 ? packItems : CONCEPT_QUESTIONS
   const mcqTopics = useMemo(() => ['All', ...Array.from(new Set(currentMcqBank.map(q => q.subtopic || q.topic))).sort()], [currentMcqBank])
 
   const filteredDsa = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return DSA_PROBLEMS.filter(p => {
+    return ALL_DSA_PROBLEMS.filter(p => {
       if (diffFilter !== 'All' && p.difficulty !== diffFilter) return false
       if (topicFilter !== 'All' && p.topic !== topicFilter) return false
       if (langFilter !== 'All') {
-        const suite = PRACTICE_TEST_SUITES[p.id]
+        const suite = ALL_TEST_SUITES[p.id]
         if (!suite?.supportedLanguages.includes(langFilter)) return false
       }
       const solved = progress.solvedDsa.includes(p.id)
@@ -380,11 +379,11 @@ export function PracticePage() {
     return filteredMcq.slice(start, start + PACK_PAGE_SIZE)
   }, [filteredMcq, safePackPage])
 
-  const selectedDsa = useMemo(() => filteredDsa.find(p => p.id === selectedDsaId) ?? filteredDsa[0] ?? DSA_PROBLEMS[0], [filteredDsa, selectedDsaId])
+  const selectedDsa = useMemo(() => filteredDsa.find(p => p.id === selectedDsaId) ?? filteredDsa[0] ?? ALL_DSA_PROBLEMS[0], [filteredDsa, selectedDsaId])
   const selectedMcq = useMemo(() => currentMcqBank.find(q => q.id === selectedMcqId) ?? pagedMcq[0] ?? currentMcqBank[0], [currentMcqBank, selectedMcqId, pagedMcq])
 
   const totalSolved = progress.solvedDsa.length + progress.solvedMcq.length
-  const totalCurated = DSA_PROBLEMS.length + CONCEPT_QUESTIONS.length
+  const totalCurated = ALL_DSA_PROBLEMS.length + CONCEPT_QUESTIONS.length
   const pctDone = Math.min(100, Math.round((totalSolved / Math.max(1, totalCurated)) * 100))
 
   const bumpStreak = (prev: PracticeProgress) => {
@@ -441,7 +440,7 @@ export function PracticePage() {
 
   const draftKey = `${selectedDsa.id}:${lang}`
   const currentCode = codeDrafts[draftKey] ?? selectedDsa.starterCode[lang]
-  const currentSuite = PRACTICE_TEST_SUITES[selectedDsa.id]
+  const currentSuite = ALL_TEST_SUITES[selectedDsa.id]
   const currentHintsShown = revealedHints[selectedDsa.id] ?? 0
   const approachVisible = Boolean(showApproach[selectedDsa.id])
   const dsaSolved = progress.solvedDsa.includes(selectedDsa.id)
@@ -577,7 +576,7 @@ export function PracticePage() {
       <div className="ps-controlbar">
         <div className="ps-tabs" role="tablist" aria-label="Practice workspace mode">
           <button type="button" role="tab" aria-selected={tab === 'scratchpad'} className={`ps-tab${tab === 'scratchpad' ? ' is-selected' : ''}`} onClick={() => switchTab('scratchpad')}>
-            Scratchpad <span className="ps-tab-count">{DSA_PROBLEMS.length}</span>
+            Scratchpad <span className="ps-tab-count">{ALL_DSA_PROBLEMS.length}</span>
           </button>
           <button type="button" role="tab" aria-selected={tab === 'dsa-bank'} className={`ps-tab${tab === 'dsa-bank' ? ' is-selected' : ''}`} onClick={() => switchTab('dsa-bank')}>
             AI-Era DSA <span className="ps-tab-count">5,100</span>
