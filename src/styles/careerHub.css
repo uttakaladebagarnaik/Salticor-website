@@ -4,27 +4,26 @@
    ============================================================ */
 
 .ch-root {
-  --ch-bg: #fff9f7;
-  --ch-surface: rgba(255, 255, 255, 0.92);
-  --ch-surface-solid: #ffffff;
-  --ch-ink: #18181b;
-  --ch-muted: #52525b;
-  --ch-soft: #71717a;
-  --ch-orange: #ff6b2b;
-  --ch-pink: #ec4899;
-  --ch-red: #e11d48;
-  --ch-border: rgba(236, 72, 153, 0.16);
-  --ch-border-strong: rgba(225, 29, 72, 0.28);
-  --ch-grad: linear-gradient(135deg, #ff6b2b 0%, #ec4899 52%, #e11d48 100%);
-  --ch-grad-soft: linear-gradient(135deg, rgba(255, 107, 43, 0.12) 0%, rgba(236, 72, 153, 0.12) 55%, rgba(225, 29, 72, 0.1) 100%);
-  --ch-shadow: 0 12px 34px -12px rgba(225, 29, 72, 0.16), 0 4px 14px -4px rgba(24, 24, 27, 0.06);
-  --ch-shadow-lg: 0 20px 48px -18px rgba(236, 72, 153, 0.24), 0 8px 20px -6px rgba(24, 24, 27, 0.08);
+  --ch-bg: #05080f;
+  --ch-surface: rgba(11, 16, 29, 0.94);
+  --ch-surface-solid: #0b101d;
+  --ch-ink: #f8fafc;
+  --ch-muted: #94a3b8;
+  --ch-soft: #64748b;
+  --ch-orange: #00d5ff;
+  --ch-pink: #e63946;
+  --ch-red: #e63946;
+  --ch-border: #223047;
+  --ch-border-strong: rgba(0, 213, 255, 0.45);
+  --ch-grad: linear-gradient(135deg, #e63946 0%, #c62828 100%);
+  --ch-grad-soft: linear-gradient(135deg, rgba(0, 213, 255, 0.12) 0%, rgba(230, 57, 70, 0.12) 100%);
+  --ch-shadow: 0 12px 34px -12px rgba(0, 0, 0, 0.55);
+  --ch-shadow-lg: 0 20px 48px -18px rgba(0, 213, 255, 0.18);
 
   min-height: 100vh;
   background:
-    radial-gradient(900px 420px at 8% -4%, rgba(255, 107, 43, 0.14), transparent 62%),
-    radial-gradient(840px 420px at 94% 2%, rgba(236, 72, 153, 0.14), transparent 60%),
-    radial-gradient(640px 420px at 50% 100%, rgba(225, 29, 72, 0.08), transparent 65%),
+    radial-gradient(900px 420px at 8% -4%, rgba(0, 213, 255, 0.08), transparent 62%),
+    radial-gradient(840px 420px at 94% 2%, rgba(230, 57, 70, 0.08), transparent 60%),
     var(--ch-bg);
   color: var(--ch-ink);
   font-family: Inter, system-ui, -apple-system, sans-serif;
@@ -37,7 +36,7 @@
   z-index: 40;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  background: rgba(255, 249, 247, 0.84);
+  background: rgba(5, 8, 15, 0.88);
   border-bottom: 1px solid var(--ch-border);
 }
 
@@ -907,4 +906,46 @@
     padding: 12mm !important;
     min-height: auto !important;
   }
+}
+
+/* ============================================================
+   SALTICOR Obsidian Dark Theme Overrides (Contrast Safety)
+   Ensures all internal controls stay high-contrast on #05080f.
+   ============================================================ */
+.ch-root input,
+.ch-root select,
+.ch-root textarea,
+.ch-root .ch-input,
+.ch-root .ch-select,
+.ch-root .ch-textarea {
+  background: #070b14 !important;
+  color: #f8fafc !important;
+  border-color: #223047 !important;
+}
+
+.ch-root input::placeholder,
+.ch-root textarea::placeholder {
+  color: #64748b !important;
+}
+
+.ch-root .ch-tab.active,
+.ch-root [class*="tab"].active {
+  background: linear-gradient(135deg, #e63946 0%, #c62828 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 107, 107, 0.55) !important;
+}
+
+.ch-root .ch-btn-ghost,
+.ch-root .ch-dropzone,
+.ch-root .ch-card,
+.ch-root .ch-panel,
+.ch-root .ch-upload-zone {
+  background: #0b101d !important;
+  color: #f8fafc !important;
+  border-color: #223047 !important;
+}
+
+.ch-root .ch-btn-ghost:hover {
+  border-color: #00d5ff !important;
+  color: #7dd3fc !important;
 }

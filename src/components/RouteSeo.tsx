@@ -355,6 +355,15 @@ function resolveSeo(pathname: string): SeoConfig {
     }
   }
 
+  if (normalized === '/explore') {
+    return {
+      title: 'Explore SALTICOR Ecosystem — Feature Directory',
+      description: 'Discover all learning, career, competition, Labs, community, and innovation tools in one verified directory.',
+      robots: 'index, follow',
+      canonical: `${SITE_ORIGIN}/explore`,
+    }
+  }
+
   return {
     title: 'Page Not Found | SALTICOR',
     description: 'The requested page could not be found on SALTICOR.',
