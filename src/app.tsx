@@ -52,6 +52,7 @@ const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage').then(m =>
 const CommunityPage = lazy(() => import('./pages/CommunityPage').then(m => ({ default: m.CommunityPage })))
 const AmbassadorsPage = lazy(() => import('./pages/AmbassadorsPage').then(m => ({ default: m.AmbassadorsPage })))
 const InnovationPage = lazy(() => import('./pages/InnovationPage').then(m => ({ default: m.InnovationPage })))
+const FounderCommandCenterPage = lazy(() => import('./pages/FounderCommandCenterPage').then(m => ({ default: m.FounderCommandCenterPage })))
 import { useAuth } from './auth'
 import { configured, supabase } from './supabase'
 import { foundingMembers, type PublicMember } from './data/members'
@@ -2150,6 +2151,20 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/forgot-password" element={<LoginPage initialMode="forgot" />} />
         <Route path="/admin" element={<DashboardGate admin />} />
+        <Route path="/admin/dashboard" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="overview" /></Suspense>} />
+        <Route path="/admin/organization" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="organization" /></Suspense>} />
+        <Route path="/admin/operations" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="organization" /></Suspense>} />
+        <Route path="/admin/finance" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="finance" /></Suspense>} />
+        <Route path="/admin/revenue" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="finance" /></Suspense>} />
+        <Route path="/admin/subscriptions" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="subscriptions" /></Suspense>} />
+        <Route path="/admin/team" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="team" /></Suspense>} />
+        <Route path="/admin/reports" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="ai_legal" /></Suspense>} />
+        <Route path="/admin/settings" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="ai_legal" /></Suspense>} />
+        <Route path="/admin/launch-readiness" element={<Suspense fallback={<div className="content-page wrap"><div className="eyebrow">Loading…</div></div>}><FounderCommandCenterPage initialTab="launch" /></Suspense>} />
+        <Route path="/founder" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
+        <Route path="/founder/projects" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
+        <Route path="/founder/experience" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
+        <Route path="/founder/contact" element={<Suspense fallback={<div className="content-page wrap"><div className="loading-state">Loading Founder profile…</div></div>}><FounderProfilePage /></Suspense>} />
         <Route path="/portal" element={<DashboardGate />} />
         <Route path="/dashboard" element={<DashboardGate />} />
         <Route path="*" element={<NotFound />} />

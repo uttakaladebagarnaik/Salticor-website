@@ -337,6 +337,24 @@ function resolveSeo(pathname: string): SeoConfig {
     }
   }
 
+  if (normalized.startsWith('/admin/')) {
+    return {
+      title: 'Founder Command Center | SALTICOR OS',
+      description: 'Authorized internal organization operating system for SALTICOR.',
+      robots: 'noindex, nofollow',
+    }
+  }
+
+  if (normalized === '/founder' || normalized.startsWith('/founder/')) {
+    return {
+      title: 'Uttakaladeba Garnaik — Founder Portfolio | SALTICOR',
+      description:
+        'Official portfolio of Uttakaladeba Garnaik, Founder & Team Leader of SALTICOR — software engineering, cybersecurity, and AI projects.',
+      robots: 'index, follow',
+      canonical: `${SITE_ORIGIN}${normalized}`,
+    }
+  }
+
   return {
     title: 'Page Not Found | SALTICOR',
     description: 'The requested page could not be found on SALTICOR.',
