@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Circle,
   Copy,
+  ExternalLink,
   Lightbulb,
   PanelLeftClose,
   PanelLeftOpen,
@@ -52,6 +53,8 @@ export type TopicPracticeArenaProps = {
   bookmarks: string[]
   onAwardSolvedOnce: (challenge: TopicChallenge) => boolean
   onToggleBookmark: (id: string) => void
+  onRecordAttempt?: (challenge: TopicChallenge, passed: boolean, durationMs: number) => void
+  onOpenInScratchpad?: (filename: string, content: string) => void
   onAskTutor: (ctx: {
     challenge: TopicChallenge
     code: string
@@ -59,11 +62,28 @@ export type TopicPracticeArenaProps = {
   }) => void
 }
 
+function getToolExt(tool: string, execLang?: string): string {
+  const t = (execLang || tool).toLowerCase()
+  if (t.includes('python') || t.includes('pandas') || t.includes('numpy')) return '.py'
+  if (t.includes('javascript')) return '.js'
+  if (t.includes('typescript')) return '.ts'
+  if (t.includes('sql') || t.includes('postgres')) return '.sql'
+  if (t.includes('bash') || t.includes('linux')) return '.sh'
+  if (t.includes('html') || t.includes('css')) return '.html'
+  if (t.includes('docker')) return '.dockerfile'
+  if (t.includes('yaml') || t.includes('kubernetes') || t.includes('ci/cd')) return '.yml'
+  if (t.includes('json')) return '.json'
+  if (t.includes('c')) return '.c'
+  return '.txt'
+}
+
 export function TopicPracticeArena({
   solvedIds,
   bookmarks,
   onAwardSolvedOnce,
   onToggleBookmark,
+  onRecordAttempt,
+  onOpenInScratchpad,
   onAskTutor,
 }: TopicPracticeArenaProps) {
   const [domain, setDomain] = useState<'All' | TopicDomain>('All')
@@ -172,11 +192,14 @@ export function TopicPracticeArena({
     setExecBusy(false)
     setExecStatus('')
 
-    if (!result.ok || result.exitCode !== 0) {
+    const passedRun = Boolean(result.ok && result.exitCode === 0)
+    onRecordAttempt?.(selected, passedRun, result.durationMs)
+
+    if (!passedRun) {
       const errMsg = result.stderr || 'Validation failed. Submit is locked until all errors are fixed.'
       setLastErrors(prev => ({ ...prev, [selected.id]: errMsg }))
       if (mode === 'submit') {
-        setTerminalNote('[SUBMIT BLOCKED] Zero-error requirement not met — fix errors or failing checks to earn XP.')
+        setTerminalNote('[PRACTICE-ONLY · BLOCKED] Zero-error requirement not met — fix errors or failing checks.')
       }
       if (result.caseResults.length > 0) setTerminalTab('checks')
       return
@@ -191,12 +214,12 @@ export function TopicPracticeArena({
     if (mode === 'submit') {
       const awarded = onAwardSolvedOnce(selected)
       if (awarded) {
-        setTerminalNote(`[ACCEPTED] All ${result.caseResults.length}/${result.caseResults.length} checks passed! +${selected.xp} XP awarded.`)
+        setTerminalNote(`[PRACTICE-ONLY · PASSED] All ${result.caseResults.length}/${result.caseResults.length} checks passed! Recorded in local progress.`)
       } else {
-        setTerminalNote('[ALREADY SOLVED] No duplicate XP awarded.')
+        setTerminalNote('[ALREADY COMPLETED] All checks passed — no duplicate reward recorded.')
       }
     } else {
-      setTerminalNote(`[CHECKS PASSED] ${result.caseResults.length}/${result.caseResults.length} sample checks passed. Click Submit Solution to lock in XP.`)
+      setTerminalNote(`[SAMPLE PASSED] ${result.caseResults.length}/${result.caseResults.length} checks passed (Practice-Only).`)
     }
     setTerminalTab('checks')
   }
@@ -437,7 +460,21 @@ export function TopicPracticeArena({
                     {selected.mode === 'executable' ? 'Executable Test Harness' : 'Strict Syntax & Rule Validator'}
                   </span>
                 </div>
-                <div style={{ display: 'flex', gap: 5 }}>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  {onOpenInScratchpad && (
+                    <button
+                      type="button"
+                      className="ps-ghost-btn"
+                      style={{ height: 28, color: '#00d5ff' }}
+                      title="Open this challenge inside the Scratchpad Monaco IDE"
+                      onClick={() => {
+                        const ext = getToolExt(selected.tool, selected.execLang)
+                        onOpenInScratchpad(`${selected.id}${ext}`, currentCode)
+                      }}
+                    >
+                      <ExternalLink size={12} /> Open in Scratchpad
+                    </button>
+                  )}
                   <button type="button" className="ps-ghost-btn" style={{ height: 28 }} onClick={() => void copyCode()}>
                     {copiedCode ? <Check size={12} /> : <Copy size={12} />} {copiedCode ? 'Copied' : 'Copy'}
                   </button>
@@ -621,10 +658,15 @@ export function TopicPracticeArena({
 
             {hintsShown > 0 && (
               <div className="ps-nested" style={{ display: 'grid', gap: 6 }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#fcd34d' }}>Hints ({hintsShown}/{selected.hints.length})</div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: '#fcd34d' }}>
+                  Guided Hints ({hintsShown}/{selected.hints.length})
+                </div>
                 {selected.hints.slice(0, hintsShown).map((h, i) => (
                   <div key={i} style={{ fontSize: 13, color: '#d4d4d8', lineHeight: 1.55 }}>
-                    <strong style={{ color: '#f4f4f5' }}>{i + 1}.</strong> {h}
+                    <strong style={{ color: '#f4f4f5' }}>
+                      {i === 0 ? 'Hint 1 (Concept):' : i === 1 ? 'Hint 2 (Direction):' : 'Hint 3 (Debug):'}
+                    </strong>{' '}
+                    {h}
                   </div>
                 ))}
               </div>

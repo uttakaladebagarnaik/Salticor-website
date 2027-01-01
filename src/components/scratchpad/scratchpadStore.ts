@@ -232,3 +232,45 @@ export function downloadTextFile(filename: string, content: string, mime = 'text
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
 }
+
+/**
+ * Adds or updates a challenge starter file inside the active Scratchpad workspace
+ * and sets it as the active open tab so "Open in Scratchpad" bridges seamlessly.
+ */
+export function openChallengeInScratchpad(filename: string, content: string): void {
+  const { state } = loadScratchpadState()
+  const activeWs =
+    state.workspaces.find(w => w.id === state.activeWorkspaceId) ?? state.workspaces[0]
+  if (!activeWs) return
+
+  const existing = activeWs.files.find(f => f.name === filename)
+  const lang = detectLangFromFilename(filename)
+  let targetId: string
+  let nextFiles: ScratchpadFile[]
+
+  if (existing) {
+    targetId = existing.id
+    nextFiles = activeWs.files.map(f =>
+      f.id === existing.id ? { ...f, language: lang, updatedAt: Date.now() } : f,
+    )
+  } else {
+    const created = createDefaultFile(filename, lang, content)
+    targetId = created.id
+    nextFiles = [...activeWs.files, created]
+  }
+
+  const nextTabs = activeWs.openTabIds.includes(targetId)
+    ? activeWs.openTabIds
+    : [...activeWs.openTabIds, targetId]
+
+  const nextState: ScratchpadState = {
+    ...state,
+    lastSavedAt: Date.now(),
+    workspaces: state.workspaces.map(w =>
+      w.id === activeWs.id
+        ? { ...w, files: nextFiles, openTabIds: nextTabs, activeFileId: targetId, updatedAt: Date.now() }
+        : w,
+    ),
+  }
+  saveScratchpadState(nextState)
+}

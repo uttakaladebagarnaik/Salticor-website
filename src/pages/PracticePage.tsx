@@ -4,13 +4,21 @@ import { FlexCardModal } from '../components/FlexCardModal'
 import { DsaShardBank, type DsaShardItem } from '../components/DsaShardBank'
 import { Practice3DShell } from '../components/Practice3DShell'
 import { ScratchpadWorkspace } from '../components/scratchpad/ScratchpadWorkspace'
+import { openChallengeInScratchpad } from '../components/scratchpad/scratchpadStore'
 import '../components/scratchpad/scratchpad.css'
 import { TopicPracticeArena } from '../components/TopicPracticeArena'
+import { PracticeProgressPanel } from '../components/PracticeProgressPanel'
 import { ALL_TOPIC_CHALLENGES, type TopicChallenge } from '../data/topicPractice'
+import {
+  appendPracticeSubmission,
+  clearPracticeHistory,
+  loadPracticeHistory,
+  type PracticeSubmissionRecord,
+} from '../lib/practiceHistory'
 import { getApiBase } from '../lib/api'
 import { syncLocalXpToLeaderboard, type SyncStatus } from '../lib/xpSync'
 
-type MainTab = 'scratchpad' | 'dsa-bank' | 'topic'
+type MainTab = 'scratchpad' | 'dsa-bank' | 'topic' | 'progress'
 
 type PracticeProgress = {
   solvedDsa: string[]
@@ -84,6 +92,26 @@ export function PracticePage() {
   const [progress, setProgress] = useState<PracticeProgress>(loadProgress)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [tab, setTab] = useState<MainTab>('scratchpad')
+  const [dsaCount, setDsaCount] = useState<number | null>(null)
+  const [history, setHistory] = useState<PracticeSubmissionRecord[]>(loadPracticeHistory)
+  const [scratchpadKey, setScratchpadKey] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch('/practice-packs/dsa/manifest.json')
+      .then(res => (res.ok ? (res.json() as Promise<{ grandTotal?: number }>) : null))
+      .then(data => {
+        if (!cancelled && data && typeof data.grandTotal === 'number') {
+          setDsaCount(data.grandTotal)
+        }
+      })
+      .catch(() => {
+        // leave null honestly rather than fabricating a count
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // AI Tutor Drawer (used by AI-Era DSA & Topic Practice)
   const [shardDoubtOverride, setShardDoubtOverride] = useState<DsaShardItem | null>(null)
@@ -289,7 +317,7 @@ export function PracticePage() {
             className={`ps-tab${tab === 'dsa-bank' ? ' is-selected' : ''}`}
             onClick={() => switchTab('dsa-bank')}
           >
-            AI-Era DSA <span className="ps-tab-count">5,100</span>
+            AI-Era DSA <span className="ps-tab-count">{dsaCount !== null ? dsaCount.toLocaleString() : '…'}</span>
           </button>
           <button
             type="button"
@@ -298,7 +326,16 @@ export function PracticePage() {
             className={`ps-tab${tab === 'topic' ? ' is-selected' : ''}`}
             onClick={() => switchTab('topic')}
           >
-            Topic Practice <span className="ps-tab-count">{ALL_TOPIC_CHALLENGES.length}</span>
+            Career Skill Lab <span className="ps-tab-count">{ALL_TOPIC_CHALLENGES.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'progress'}
+            className={`ps-tab${tab === 'progress' ? ' is-selected' : ''}`}
+            onClick={() => switchTab('progress')}
+          >
+            Progress <span className="ps-tab-count">{totalSolved}</span>
           </button>
         </div>
 
@@ -322,8 +359,8 @@ export function PracticePage() {
         )}
       </div>
 
-      {/* Tab 1: SALTICOR Scratchpad Release 1 (Monaco Editor Foundation) */}
-      {tab === 'scratchpad' && <ScratchpadWorkspace />}
+      {/* Tab 1: SALTICOR Scratchpad Studio (Monaco Multi-Language Workspace) */}
+      {tab === 'scratchpad' && <ScratchpadWorkspace key={scratchpadKey} />}
 
       {/* Tab 2: AI-Era DSA Bank (5,100) */}
       {tab === 'dsa-bank' && (
@@ -354,7 +391,7 @@ export function PracticePage() {
         />
       )}
 
-      {/* Tab 3: Hands-On Multi-Domain Topic Practice */}
+      {/* Tab 3: Hands-On Career Skill Lab */}
       {tab === 'topic' && (
         <TopicPracticeArena
           solvedIds={progress.solvedDsa}
@@ -375,11 +412,43 @@ export function PracticePage() {
             return true
           }}
           onToggleBookmark={toggleBookmark}
+          onRecordAttempt={(challenge, passed, durationMs) => {
+            const next = appendPracticeSubmission({
+              challengeId: challenge.id,
+              title: challenge.title,
+              domain: challenge.domain,
+              tool: challenge.tool,
+              difficulty: challenge.difficulty,
+              status: passed ? 'passed' : 'failed',
+              durationMs,
+            })
+            setHistory(next)
+          }}
+          onOpenInScratchpad={(filename, content) => {
+            openChallengeInScratchpad(filename, content)
+            setScratchpadKey(k => k + 1)
+            switchTab('scratchpad')
+          }}
           onAskTutor={ctx => {
             setShardDoubtOverride(null)
             setTopicTutorOverride(ctx)
             setDrawerOpen(true)
           }}
+        />
+      )}
+
+      {/* Tab 4: Real Tracked Learning Progress & Submission History */}
+      {tab === 'progress' && (
+        <PracticeProgressPanel
+          solvedIds={progress.solvedDsa}
+          dsaSolvedCount={progress.solvedMcq.length}
+          streak={progress.streak}
+          history={history}
+          onClearHistory={() => {
+            clearPracticeHistory()
+            setHistory([])
+          }}
+          onOpenLab={() => switchTab('topic')}
         />
       )}
 
