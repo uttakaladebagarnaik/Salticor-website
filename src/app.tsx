@@ -61,6 +61,7 @@ import { HangingSpider } from './components/HangingSpider'
 import { DailyCyberSprint } from './components/DailyCyberSprint'
 import { ExploreEcosystemSection } from './components/ExploreEcosystemSection'
 import { ExploreMegaMenu } from './components/ExploreMegaMenu'
+import { FEATURE_CATEGORIES, getFeaturesByCategory } from './data/featureRegistry'
 const ExplorePage = lazy(() => import('./pages/ExplorePage').then(m => ({ default: m.ExplorePage })))
 import { VerifyPage } from './pages/VerifyPage'
 import { InviteAcceptPage } from './pages/InviteAcceptPage'
@@ -174,11 +175,27 @@ function Header() {
             <Link to="/labs">Labs <ArrowUpRight size={14} /></Link>
             <Link to="/events">Events <ArrowUpRight size={14} /></Link>
             <Link to="/community">Community <ArrowUpRight size={14} /></Link>
-            <Link to="/explore" style={{ color: '#7dd3fc', fontWeight: 700 }}>Explore All Features <ArrowRight size={14} /></Link>
-            <Link to="/practice">Practice Arena <ArrowUpRight size={14} /></Link>
-            <Link to="/pro">Career Hub <ArrowUpRight size={14} /></Link>
+            <Link to="/explore" style={{ color: '#7dd3fc', fontWeight: 700 }}>Explore All Features (42) <ArrowRight size={14} /></Link>
+            {FEATURE_CATEGORIES.map(cat => (
+              <details key={cat.id} style={{ borderBottom: '1px solid rgba(148,163,184,0.14)', padding: '6px 0' }}>
+                <summary style={{ cursor: 'pointer', padding: '10px 4px', fontSize: 13.5, fontWeight: 600, color: '#e2e8f0', listStyle: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>{cat.code} · {cat.title}</span>
+                  <span style={{ color: '#7dd3fc', fontSize: 12 }}>▾</span>
+                </summary>
+                <div style={{ display: 'grid', gap: 2, paddingLeft: 12, paddingBottom: 6 }}>
+                  {getFeaturesByCategory(cat.id).filter(f => f.showInEcosystem).slice(0, 5).map(f => (
+                    <Link key={f.id} to={f.route} style={{ padding: '8px 6px', fontSize: 13, borderBottom: 'none' }}>
+                      {f.name} <ArrowUpRight size={12} />
+                    </Link>
+                  ))}
+                  <Link to={`/explore?category=${cat.id}`} style={{ padding: '8px 6px', fontSize: 12.5, color: '#7dd3fc', fontWeight: 600, borderBottom: 'none' }}>
+                    View all in {cat.title} →
+                  </Link>
+                </div>
+              </details>
+            ))}
             <Link to={user ? (role === 'admin' ? '/admin' : '/portal') : '/login'}>
-              {user ? (role === 'admin' ? 'Admin Console' : 'Member Portal') : 'Member Login'}
+              {user ? (role === 'admin' ? 'Admin Console' : 'Member Portal') : 'Login'}
               <LockKeyhole size={14} />
             </Link>
             <Link to="/join">Join Now <ArrowRight size={14} /></Link>

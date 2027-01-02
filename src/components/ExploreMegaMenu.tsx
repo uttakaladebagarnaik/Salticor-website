@@ -84,35 +84,44 @@ export function ExploreMegaMenu() {
           aria-label="Explore SALTICOR Ecosystem"
           style={{
             position: 'fixed',
-            top: 64,
+            top: 56,
             left: '50%',
             transform: 'translateX(-50%)',
             width: 'min(920px, calc(100vw - 32px))',
-            maxHeight: 'calc(100vh - 88px)',
+            maxHeight: 'calc(100vh - 80px)',
+            paddingTop: 12,
+            zIndex: 80,
+          }}
+        >
+        <div
+          style={{
             overflowY: 'auto',
+            maxHeight: 'calc(100vh - 96px)',
             background: '#080d18',
             border: '1px solid #223047',
             borderRadius: 16,
             boxShadow: '0 24px 64px rgba(0,0,0,0.72), inset 0 1px 0 rgba(255,255,255,0.06)',
-            zIndex: 80,
             padding: 20,
           }}
         >
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-              gap: 16,
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'center',
+              gap: 14,
             }}
           >
             {FEATURE_CATEGORIES.map(cat => {
               const Icon = CATEGORY_ICONS[cat.id]
               const color = ACCENT_COLORS[cat.accent] || '#7dd3fc'
-              const items = getFeaturesByCategory(cat.id).filter(f => f.showInEcosystem).slice(0, 5)
+              const items = getFeaturesByCategory(cat.id).filter(f => f.showInEcosystem).slice(0, 4)
               return (
                 <div
                   key={cat.id}
                   style={{
+                    flex: '1 1 255px',
+                    maxWidth: 290,
                     background: '#0b101d',
                     border: '1px solid #1e2b3e',
                     borderRadius: 12,
@@ -122,11 +131,20 @@ export function ExploreMegaMenu() {
                     gap: 8,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Icon size={15} color={color} />
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#f8fafc', letterSpacing: '0.01em' }}>
-                      {cat.title}
-                    </span>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Icon size={15} color={color} />
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: '#f8fafc', letterSpacing: '0.01em' }}>
+                        {cat.title}
+                      </span>
+                    </div>
+                    <Link
+                      to={`/explore?category=${cat.id}`}
+                      onClick={() => setOpen(false)}
+                      style={{ fontSize: 11, color, textDecoration: 'none', fontWeight: 600 }}
+                    >
+                      All →
+                    </Link>
                   </div>
                   <div style={{ display: 'grid', gap: 4 }}>
                     {items.map(f => (
@@ -147,7 +165,7 @@ export function ExploreMegaMenu() {
                       >
                         <div style={{ fontWeight: 600, color: '#f1f5f9' }}>{f.name}</div>
                         <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-                          {f.description.length > 62 ? `${f.description.slice(0, 62)}…` : f.description}
+                          {f.description.length > 58 ? `${f.description.slice(0, 58)}…` : f.description}
                         </div>
                       </Link>
                     ))}
@@ -176,11 +194,12 @@ export function ExploreMegaMenu() {
               to="/explore"
               onClick={() => setOpen(false)}
               className="button button-small button-blue"
-              style={{ whiteSpace: 'nowrap' }}
+              style={{ whiteSpace: 'nowrap', minHeight: 36 }}
             >
               View All Features <ArrowRight size={13} />
             </Link>
           </div>
+        </div>
         </div>
       )}
     </div>

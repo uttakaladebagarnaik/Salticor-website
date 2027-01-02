@@ -48,19 +48,23 @@ export function ExploreEcosystemSection() {
         </div>
 
         <div
+          className="ecosystem-grid"
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
             gap: 16,
           }}
         >
           {FEATURE_CATEGORIES.map(cat => {
             const accent = ACCENT_MAP[cat.accent] || ACCENT_MAP.cyan
-            const items = getFeaturesByCategory(cat.id).filter(f => f.showInEcosystem).slice(0, 6)
+            const items = getFeaturesByCategory(cat.id).filter(f => f.showInEcosystem).slice(0, 5)
             return (
               <article
                 key={cat.id}
                 style={{
+                  flex: '1 1 320px',
+                  maxWidth: 420,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 12,
